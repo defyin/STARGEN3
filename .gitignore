@@ -1,0 +1,20 @@
+# Generated data & caches
+mongodb-data
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# Local environments
+.venv
+DocsGPT/.venv
+.env
+
+# Logs & runtime artifacts
+*.log
+*.pid
+DocsGPT/logs/
+.history/
+
+# OS-specific cruft
+.DS_Store
+Thumbs.db

@@ -1,0 +1,347 @@
+{
+  "language": "日本語",
+  "chat": "チャット",
+  "chats": "チャット",
+  "newChat": "新しいチャット",
+  "inputPlaceholder": "STARGENはどのようにお手伝いできますか？",
+  "tagline": "生成AIの内容は必ず人が確認してください。直接使用しないでください。",
+  "sourceDocs": "ソース",
+  "none": "なし",
+  "cancel": "キャンセル",
+  "help": "ヘルプ",
+  "emailUs": "メールを送る",
+  "documentation": "ドキュメント",
+  "manageAgents": "エージェント管理",
+  "demo": [
+    {
+      "header": "STARGENについて学ぶ",
+      "query": "STARGENとは何ですか?"
+    },
+    {
+      "header": "ドキュメントを要約する",
+      "query": "現在のコンテキストを要約してください"
+    },
+    {
+      "header": "コードを書く",
+      "query": "APIリクエストのコードを/api/answerに書いてください。"
+    },
+    {
+      "header": "学習支援",
+      "query": "このコンテンツに対する可能な質問を書いてください"
+    }
+  ],
+  "writing": {
+    "navEntry": "ライティング ワークスペース",
+    "selectAgent": "エージェントを選択",
+    "loadingAgents": "エージェントを読み込み中...",
+    "agentPopupTitle": "エージェントを選択",
+    "agentSearchPlaceholder": "エージェントを検索",
+    "noAgents": "利用可能なエージェントがありません",
+    "clearAgent": "既定を使用",
+    "closeAgentPopup": "閉じる",
+    "empty": "新しい執筆セッションを開始して結果を確認してください。",
+    "prompt": "プロンプト",
+    "response": "応答",
+    "placeholder": "書きたい内容を説明してください...",
+    "clear": "クリア",
+    "generating": "生成中...",
+    "generate": "生成"
+  },
+  "settings": {
+    "label": "設定",
+    "general": {
+      "label": "一般",
+      "selectTheme": "テーマを選択",
+      "light": "ライト",
+      "dark": "ダーク",
+      "selectLanguage": "言語を選択",
+      "chunks": "クエリごとに処理されるチャンク",
+      "prompt": "アクティブプロンプト",
+      "deleteAllLabel": "すべての会話を削除",
+      "deleteAllBtn": "すべて削除",
+      "addNew": "新規追加",
+      "convHistory": "会話履歴",
+      "none": "なし",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "unlimited": "無制限",
+      "default": "デフォルト",
+      "add": "追加"
+    },
+    "sources": {
+      "title": "ここでは、利用可能なすべてのソースファイルとアップロードしたファイルを管理できます。",
+      "label": "ソース",
+      "name": "ソース名",
+      "date": "ベクトル日付",
+      "type": "タイプ",
+      "tokenUsage": "トークン使用量",
+      "noData": "既存のソースがありません",
+      "searchPlaceholder": "検索...",
+      "addNew": "新規追加",
+      "addSource": "ソースを追加",
+      "addChunk": "チャンクを追加",
+      "preLoaded": "プリロード済み",
+      "private": "プライベート",
+      "sync": "同期",
+      "syncing": "同期中...",
+      "syncFrequency": {
+        "never": "なし",
+        "daily": "毎日",
+        "weekly": "毎週",
+        "monthly": "毎月"
+      },
+      "actions": "アクション",
+      "view": "表示",
+      "deleteWarning": "\"{{name}}\"を削除してもよろしいですか？",
+      "confirmDelete": "このファイルを削除してもよろしいですか？この操作は元に戻せません。",
+      "backToAll": "すべてのソースに戻る",
+      "chunks": "チャンク",
+      "noChunks": "チャンクが見つかりません",
+      "noChunksAlt": "チャンクが見つかりません",
+      "goToSources": "ソースへ移動",
+      "uploadNew": "新規アップロード",
+      "searchFiles": "ファイルを検索...",
+      "noResults": "結果が見つかりません",
+      "fileName": "名前",
+      "tokens": "トークン",
+      "size": "サイズ",
+      "fileAlt": "ファイル",
+      "folderAlt": "フォルダ",
+      "parentFolderAlt": "親フォルダ",
+      "menuAlt": "メニュー",
+      "tokensUnit": "トークン",
+      "editAlt": "編集",
+      "uploading": "アップロード中…",
+      "deleting": "削除中…",
+      "queued": "キュー: {{count}}",
+      "addFile": "ファイルを追加",
+      "uploadingFilesTitle": "ファイルをアップロード中...",
+      "deletingTitle": "削除中...",
+      "deleteDirectoryWarning": "ディレクトリ \"{{name}}\" とその内容をすべて削除してもよろしいですか？この操作は元に戻せません。",
+      "searchAlt": "検索"
+    },
+    "apiKeys": {
+      "label": "チャットボット",
+      "name": "名前",
+      "key": "APIキー",
+      "sourceDoc": "ソースドキュメント",
+      "createNew": "新規作成",
+      "noData": "既存のチャットボットはありません",
+      "deleteConfirmation": "APIキー '{{name}}' を削除してもよろしいですか？",
+      "description": "ここでチャットボットを作成・管理できます。チャットボットはウィジェットとしてウェブサイトに導入したり、アプリケーション内で使用したりすることができます。"
+    },
+    "analytics": {
+      "label": "分析",
+      "filterByChatbot": "チャットボットでフィルター",
+      "selectChatbot": "チャットボットを選択",
+      "filterOptions": {
+        "hour": "時間",
+        "last24Hours": "過去24時間",
+        "last7Days": "過去7日間",
+        "last15Days": "過去15日間",
+        "last30Days": "過去30日間"
+      },
+      "messages": "メッセージ",
+      "tokenUsage": "トークン使用量",
+      "filterPlaceholder": "フィルター",
+      "none": "なし",
+      "positiveFeedback": "肯定的なフィードバック",
+      "negativeFeedback": "否定的なフィードバック",
+      "userFeedback": "ユーザーフィードバック"
+    },
+    "logs": {
+      "label": "ログ",
+      "filterByChatbot": "チャットボットでフィルター",
+      "selectChatbot": "チャットボットを選択",
+      "none": "なし",
+      "tableHeader": "API生成 / チャットボットの会話"
+    },
+    "tools": {
+      "label": "ツール",
+      "searchPlaceholder": "検索...",
+      "addTool": "ツールを追加",
+      "noToolsFound": "ツールが見つかりません",
+      "selectToolSetup": "設定するツールを選択してください",
+      "settingsIconAlt": "設定アイコン",
+      "configureToolAria": "{{toolName}}を設定",
+      "toggleToolAria": "{{toolName}}を切り替え",
+      "manageTools": "ツールへ移動",
+      "edit": "編集",
+      "delete": "削除",
+      "deleteWarning": "ツール \"{{toolName}}\" を削除してもよろしいですか？",
+      "unsavedChanges": "保存されていない変更があります。保存せずに離れると失われます。",
+      "leaveWithoutSaving": "保存せずに離れる",
+      "saveAndLeave": "保存して離れる",
+      "customName": "カスタム名",
+      "customNamePlaceholder": "カスタム名を入力（任意）",
+      "authentication": "認証",
+      "actions": "アクション",
+      "addAction": "アクションを追加",
+      "noActionsFound": "アクションが見つかりません",
+      "url": "URL",
+      "urlPlaceholder": "URLを入力",
+      "method": "メソッド",
+      "description": "説明",
+      "descriptionPlaceholder": "説明を入力",
+      "headers": "ヘッダー",
+      "queryParameters": "クエリパラメータ",
+      "body": "ボディ",
+      "deleteActionWarning": "アクション \"{{name}}\" を削除してもよろしいですか？",
+      "backToAllTools": "すべてのツールに戻る",
+      "save": "保存",
+      "fieldName": "フィールド名",
+      "fieldType": "フィールドタイプ",
+      "filledByLLM": "LLMによる入力",
+      "fieldDescription": "フィールドの説明",
+      "value": "値",
+      "addProperty": "プロパティを追加",
+      "propertyName": "新しいプロパティキー",
+      "add": "追加",
+      "cancel": "キャンセル",
+      "addNew": "新規追加",
+      "name": "名前",
+      "type": "タイプ"
+    }
+  },
+  "modals": {
+    "uploadDoc": {
+      "label": "新しい文書をアップロードする",
+      "select": "ドキュメントを STARGEN にアップロードする方法を選択します",
+      "file": "デバイスからアップロード",
+      "back": "戻る",
+      "wait": "お待ちください ...",
+      "remote": "ウェブサイトから収集する",
+      "start": "チャットを開始する",
+      "name": "名前",
+      "choose": "ファイルを選択",
+      "info": "25MBまでの.pdf、.txt、.rst、.csv、.xlsx、.docx、.md、.html、.epub、.json、.pptx、.zipファイルをアップロードしてください",
+      "uploadedFiles": "アップロードされたファイル",
+      "cancel": "キャンセル",
+      "train": "トレーニング",
+      "link": "リンク",
+      "urlLink": "URLリンク",
+      "repoUrl": "リポジトリURL",
+      "reddit": {
+        "id": "クライアントID",
+        "secret": "クライアントシークレット",
+        "agent": "ユーザーエージェント",
+        "searchQueries": "検索クエリ",
+        "numberOfPosts": "投稿数",
+        "addQuery": "クエリを追加"
+      },
+      "drag": {
+        "title": "ソースファイルをアップロード",
+        "description": "ファイルをここにドロップしてソースとして追加してください"
+      },
+      "progress": {
+        "upload": "アップロード中",
+        "training": "トレーニング中",
+        "completed": "トレーニング完了",
+        "wait": "数分かかる場合があります",
+        "tokenLimit": "トークン制限を超えています。より小さいドキュメントをアップロードしてください"
+      },
+      "showAdvanced": "詳細オプションを表示",
+      "hideAdvanced": "詳細オプションを非表示"
+    },
+    "createAPIKey": {
+      "label": "新しいAPIキーを作成",
+      "apiKeyName": "APIキー名",
+      "chunks": "クエリごとに処理されるチャンク",
+      "prompt": "アクティブプロンプトを選択",
+      "sourceDoc": "ソースドキュメント",
+      "create": "作成"
+    },
+    "saveKey": {
+      "note": "キーを保存してください",
+      "disclaimer": "キーが表示されるのはこのときだけです。",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "confirm": "キーを保存しました"
+    },
+    "deleteConv": {
+      "confirm": "すべての会話を削除してもよろしいですか?",
+      "delete": "削除"
+    },
+    "shareConv": {
+      "label": "共有ページを作成して共有する",
+      "note": "ソースドキュメント、個人情報、および以降の会話は非公開のままになります",
+      "create": "作成",
+      "option": "ユーザーがより多くのクエリを実行できるようにします。"
+    },
+    "configTool": {
+      "title": "ツール設定",
+      "type": "タイプ",
+      "apiKeyLabel": "APIキー / OAuth",
+      "apiKeyPlaceholder": "APIキー / OAuthを入力してください",
+      "addButton": "ツールを追加",
+      "closeButton": "閉じる"
+    },
+    "prompts": {
+      "addPrompt": "プロンプトを追加",
+      "addDescription": "カスタムプロンプトを追加してSTARGENに保存",
+      "editPrompt": "プロンプトを編集",
+      "editDescription": "カスタムプロンプトを編集してSTARGENに保存",
+      "promptName": "プロンプト名",
+      "promptText": "プロンプトテキスト",
+      "save": "保存",
+      "nameExists": "名前が既に存在します",
+      "deleteConfirmation": "プロンプト「{{name}}」を削除してもよろしいですか？"
+    },
+    "chunk": {
+      "add": "チャンクを追加",
+      "edit": "編集",
+      "title": "タイトル",
+      "enterTitle": "タイトルを入力",
+      "bodyText": "本文",
+      "promptText": "プロンプトテキスト",
+      "save": "保存",
+      "close": "閉じる",
+      "cancel": "キャンセル",
+      "delete": "削除",
+      "deleteConfirmation": "このチャンクを削除してもよろしいですか？"
+    }
+  },
+  "sharedConv": {
+    "subtitle": "作成者",
+    "button": "STARGEN を始める",
+    "meta": "生成AIの内容は必ず人が確認してください。直接使用しないでください。"
+  },
+  "convTile": {
+    "share": "共有",
+    "delete": "削除",
+    "rename": "名前変更",
+    "deleteWarning": "この会話を削除してもよろしいですか？"
+  },
+  "pagination": {
+    "rowsPerPage": "1ページあたりの行数",
+    "pageOf": "ページ {{currentPage}} / {{totalPages}}",
+    "firstPage": "最初のページ",
+    "previousPage": "前のページ",
+    "nextPage": "次のページ",
+    "lastPage": "最後のページ"
+  },
+  "conversation": {
+    "copy": "コピー",
+    "copied": "コピー済み",
+    "speak": "読み上げ",
+    "answer": "回答",
+    "edit": {
+      "update": "更新",
+      "cancel": "キャンセル",
+      "placeholder": "更新されたクエリを入力..."
+    },
+    "sources": {
+      "title": "ソース",
+      "text": "ソーステキスト",
+      "link": "ソースリンク",
+      "view_more": "さらに{{count}}個のソース"
+    },
+    "attachments": {
+      "attach": "添付",
+      "remove": "添付ファイルを削除",
+      "uploadFailed": "アップロード失敗"
+    },
+    "retry": "再試行"
+  }
+}

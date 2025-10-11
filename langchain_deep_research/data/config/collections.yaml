@@ -1,0 +1,64 @@
+# RAG集合配置文件
+# 创建时间: 2025-01-15
+# 描述: 定义RAG文档集合的配置信息
+
+collections:
+  general:
+    name: "general"
+    description: "通用文档集合"
+    embedding_model: "text-embedding-3-large"
+    chunk_size: 600
+    chunk_overlap: 120
+    enabled: true
+    
+  research_papers:
+    name: "research_papers"
+    description: "学术研究论文集合"
+    embedding_model: "text-embedding-3-large"
+    chunk_size: 700
+    chunk_overlap: 140
+    enabled: false
+    
+  company_docs:
+    name: "company_docs"
+    description: "公司内部文档集合"
+    embedding_model: "text-embedding-3-large"
+    chunk_size: 500
+    chunk_overlap: 100
+    enabled: false
+
+# 默认检索配置
+retrieval:
+  default_top_k: 5
+  similarity_threshold: 0.7
+  max_content_length: 4000
+  include_metadata: true
+  use_hybrid: true
+  hybrid_bm25_expansion: 2
+  enable_reranker: true
+  reranker_endpoint: ${BGE_RERANKER_ENDPOINT:http://localhost:9000/rerank}
+  reranker_timeout: ${BGE_RERANKER_TIMEOUT:2.0}
+  reranker_max_candidates: 40
+
+# 高召回率检索配置
+high_recall:
+  enable_multi_strategy: true
+  enable_query_expansion: true
+  enable_fuzzy_matching: true
+  initial_top_k: 20
+  final_top_k: 5
+  min_similarity_threshold: 0.4
+  max_similarity_threshold: 0.9
+  max_expanded_queries: 3
+  max_keywords: 5
+  max_synonyms: 3
+  
+  # 检索策略权重
+  strategy_weights:
+    vector_search: 0.4
+    keyword_search: 0.3
+    semantic_expansion: 0.2
+    fuzzy_matching: 0.1
+    
+  rrf_bonus_factor: 0.1
+  diversity_factor: 0.1

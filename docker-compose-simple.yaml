@@ -1,0 +1,72 @@
+name: docsgpt-simple
+services:
+  backend:
+    image: arc53/docsgpt:latest
+    environment:
+      - API_KEY=${API_KEY:-docsgpt-api-key}
+      - EMBEDDINGS_KEY=${API_KEY:-docsgpt-api-key}
+      - LLM_PROVIDER=${LLM_PROVIDER:-docsgpt}
+      - LLM_NAME=${LLM_NAME:-gpt-3.5-turbo}
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - MONGO_URI=mongodb://mongo:27017/docsgpt
+      - CACHE_REDIS_URL=redis://redis:6379/2
+    ports:
+      - "7091:7091"
+    volumes:
+      - docsgpt_data:/app/application/indexes
+    depends_on:
+      - redis
+      - mongo
+    restart: unless-stopped
+
+  frontend:
+    image: arc53/docsgpt-fe:latest
+    environment:
+      - VITE_API_HOST=http://localhost:7091
+      - VITE_API_STREAMING=true
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  worker:
+    image: arc53/docsgpt:latest
+    command: celery -A application.app.celery worker -l INFO -B
+    environment:
+      - API_KEY=${API_KEY:-docsgpt-api-key}
+      - EMBEDDINGS_KEY=${API_KEY:-docsgpt-api-key}
+      - LLM_PROVIDER=${LLM_PROVIDER:-docsgpt}
+      - LLM_NAME=${LLM_NAME:-gpt-3.5-turbo}
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - MONGO_URI=mongodb://mongo:27017/docsgpt
+      - API_URL=http://backend:7091
+      - CACHE_REDIS_URL=redis://redis:6379/2
+    volumes:
+      - docsgpt_data:/app/application/indexes
+    depends_on:
+      - redis
+      - mongo
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    command: mongod --wiredTigerCacheSizeGB 0.5
+    restart: unless-stopped
+
+volumes:
+  docsgpt_data:
+  mongodb_data:
