@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Any, List, Optional, Dict
 from langchain_core.runnables import RunnableConfig
 import os
@@ -77,6 +77,37 @@ class HighRecallRAGConfig(BaseModel):
     )
     rrf_bonus_factor: float = Field(default=0.1, description="RRF多策略命中加成因子")
     diversity_factor: float = Field(default=0.1, description="结果多样性因子")
+
+class NodeKnowledgeBaseConfig(BaseModel):
+    """节点级知识库开关与配置"""
+
+    enabled: bool = Field(default=True, description="是否为该节点启用知识库")
+    collections: Optional[List[str]] = Field(
+        default=None,
+        description="该节点优先使用的集合列表（为空则继承全局设置）",
+    )
+    data_path: Optional[str] = Field(
+        default=None,
+        description="该节点使用的知识库数据路径（为空则继承全局设置）",
+    )
+    top_k: Optional[int] = Field(
+        default=None,
+        description="覆盖默认检索条目数量",
+    )
+    similarity_threshold: Optional[float] = Field(
+        default=None,
+        description="覆盖默认相似度阈值",
+    )
+    include_metadata: Optional[bool] = Field(
+        default=None,
+        description="覆盖是否返回元数据的行为",
+    )
+    description: Optional[str] = Field(
+        default=None,
+        description="对该节点知识库用途的说明（可选）",
+    )
+
+    model_config = ConfigDict(extra="forbid")
 
 class Configuration(BaseModel):
     # General Configuration
@@ -314,6 +345,8 @@ class Configuration(BaseModel):
     forward_semantic_fields: Optional[str] = Field(default="title,authors,year,abstract,citationCount,venue,openAccessPdf")
     forward_semantic_recommendations_enabled: bool = Field(default=False)
     forward_semantic_recommendation_limit: int = Field(default=10)
+    forward_semantic_endpoint_path: Optional[str] = Field(default=None)
+    forward_semantic_http_method: str = Field(default="POST")
 
     # Academic researcher pipeline
     enable_academic_researcher: bool = Field(default=False)
@@ -442,6 +475,10 @@ class Configuration(BaseModel):
         }
     )
 
+    node_knowledge_bases: Dict[str, NodeKnowledgeBaseConfig] = Field(
+        default_factory=dict,
+        description="节点级知识库配置映射",
+    )
 
     @classmethod
     def from_runnable_config(
@@ -455,6 +492,58 @@ class Configuration(BaseModel):
             for field_name in field_names
         }
         return cls(**{k: v for k, v in values.items() if v is not None})
+
+    def get_node_knowledge(self, node_name: Optional[str]) -> Optional[NodeKnowledgeBaseConfig]:
+        if not node_name:
+            return None
+        return self.node_knowledge_bases.get(node_name)
+
+    def node_rag_enabled(self, node_name: Optional[str]) -> bool:
+        node_cfg = self.get_node_knowledge(node_name)
+        if node_cfg is None:
+            return bool(self.rag_enabled)
+        if not node_cfg.enabled:
+            return False
+        return bool(self.rag_enabled)
+
+    def for_node(self, node_name: Optional[str]) -> "Configuration":
+        if not node_name:
+            return self
+
+        node_cfg = self.get_node_knowledge(node_name)
+        if not node_cfg:
+            return self
+
+        updates: Dict[str, Any] = {}
+
+        effective_enabled = bool(self.rag_enabled) and node_cfg.enabled
+        if effective_enabled != self.rag_enabled:
+            updates["rag_enabled"] = effective_enabled
+        if node_cfg.collections is not None:
+            updates["rag_active_collections"] = list(node_cfg.collections)
+        if node_cfg.data_path:
+            updates["rag_data_path"] = node_cfg.data_path
+
+        retrieval_overrides = self.rag_retrieval_config.model_copy()
+        retrieval_changed = False
+
+        if node_cfg.top_k is not None and node_cfg.top_k > 0:
+            retrieval_overrides.default_top_k = node_cfg.top_k
+            retrieval_changed = True
+        if node_cfg.similarity_threshold is not None:
+            retrieval_overrides.similarity_threshold = node_cfg.similarity_threshold
+            retrieval_changed = True
+        if node_cfg.include_metadata is not None:
+            retrieval_overrides.include_metadata = node_cfg.include_metadata
+            retrieval_changed = True
+
+        if retrieval_changed:
+            updates["rag_retrieval_config"] = retrieval_overrides
+
+        if not updates:
+            return self
+
+        return self.model_copy(update=updates)
 
     class Config:
         arbitrary_types_allowed = True

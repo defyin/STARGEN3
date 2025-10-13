@@ -597,9 +597,10 @@ async def get_search_tool(search_api: SearchAPI):
     elif search_api == SearchAPI.NONE:
         return []
     
-async def get_all_tools(config: RunnableConfig):
+async def get_all_tools(config: RunnableConfig, node_name: Optional[str] = None):
     tools = [tool(ResearchComplete)]
-    configurable = Configuration.from_runnable_config(config)
+    base_config = Configuration.from_runnable_config(config)
+    configurable = base_config.for_node(node_name)
 
     existing_tool_names: set[str] = set()
 

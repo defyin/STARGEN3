@@ -26,6 +26,8 @@ def teardown_function():
 
 def test_get_internal_service_token_fetches_and_caches(monkeypatch):
     class DummyResponse:
+        content = b'{"token": "cached-token", "expires_at": "2099-01-01T00:00:00+00:00"}'
+
         def raise_for_status(self):
             return None
 
@@ -73,9 +75,8 @@ def test_upload_index_retries_on_unauthorized(monkeypatch, tmp_path):
     worker._INTERNAL_TOKEN_CACHE["expires_at"] = None
 
     def fake_get_token():
-        # First call returns stale token, second call returns fresh token
-        if fake_get_token.calls == 0:
-            fake_get_token.calls += 1
+        fake_get_token.calls += 1
+        if fake_get_token.calls == 1:
             return "stale-token"
         return "fresh-token"
 
@@ -91,7 +92,15 @@ def test_upload_index_retries_on_unauthorized(monkeypatch, tmp_path):
 
     responses = [DummyResponse(401), DummyResponse(200)]
 
-    post_mock = MagicMock(side_effect=responses)
+    captured_headers = []
+
+    def post_mock(url, files=None, data=None, headers=None):
+        idx = post_mock.call_count
+        post_mock.call_count += 1
+        captured_headers.append(headers or {})
+        return responses[idx]
+
+    post_mock.call_count = 0
 
     monkeypatch.setattr(worker, "_get_internal_service_token", fake_get_token)
     monkeypatch.setattr(worker.requests, "post", post_mock)
@@ -111,4 +120,47 @@ def test_upload_index_retries_on_unauthorized(monkeypatch, tmp_path):
     worker.upload_index(str(index_dir), file_data)
 
     assert post_mock.call_count == 2
-    assert fake_get_token.calls == 1
+    assert fake_get_token.calls == 2
+    assert captured_headers[0].get("Authorization") == "Bearer stale-token"
+    assert captured_headers[1].get("Authorization") == "Bearer fresh-token"
+
+
+def test_upload_index_includes_authorization_when_available(monkeypatch, tmp_path):
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "index.faiss").write_bytes(b"faiss")
+    (index_dir / "index.pkl").write_bytes(b"pkl")
+
+    monkeypatch.setattr(worker.settings, "VECTOR_STORE", "faiss")
+
+    headers_seen = []
+
+    class DummyResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+    def fake_post(url, files=None, data=None, headers=None):
+        headers_seen.append(headers or {})
+        return DummyResponse()
+
+    monkeypatch.setattr(worker.requests, "post", fake_post)
+    monkeypatch.setattr(worker, "_get_internal_service_token", lambda: "token-123")
+
+    file_data = {
+        "name": "job",
+        "file": "file",
+        "user": "u",
+        "tokens": 1,
+        "retriever": "classic",
+        "id": "1",
+        "type": "local",
+        "file_path": str(index_dir),
+        "directory_structure": "{}",
+    }
+
+    worker.upload_index(str(index_dir), file_data)
+
+    assert headers_seen
+    assert headers_seen[0].get("Authorization") == "Bearer token-123"

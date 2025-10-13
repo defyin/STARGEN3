@@ -66,15 +66,22 @@ export default function Users() {
     loadUsers();
   }, [loadUsers]);
 
-  const sortedUsers = useMemo(
-    () =>
-      users.slice().sort((a, b) =>
-        a.username.localeCompare(b.username, undefined, {
+  const sortedUsers = useMemo(() => {
+    return users
+      .slice()
+      .sort((a, b) => {
+        const nameA = a?.username ?? '';
+        const nameB = b?.username ?? '';
+
+        if (!nameA && !nameB) {
+          return 0;
+        }
+
+        return nameA.localeCompare(nameB, undefined, {
           sensitivity: 'base',
-        }),
-      ),
-    [users],
-  );
+        });
+      });
+  }, [users]);
 
   const handleCreateUser = async (event: React.FormEvent) => {
     event.preventDefault();

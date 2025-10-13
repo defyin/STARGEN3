@@ -2,7 +2,7 @@
  * WritingConversation.tsx - LangGraph writing workspace reusing primary chat UI
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 
@@ -46,53 +46,60 @@ const WritingConversation = () => {
   const hasAppliedOpening = useRef(false);
   const [openingMessage, setOpeningMessageState] = useState<string | null>(null);
 
-  useEffect(() => {
-    const ensureAgentsLoaded = async () => {
-      if (!token || agents.length > 0) {
-        return;
+  const fetchAgents = useCallback(async () => {
+    if (!token) {
+      return;
+    }
+    try {
+      setAgentLoading(true);
+      const response = await writingService.getAgents(token);
+      if (!response.ok) {
+        throw new Error('Failed to fetch agents');
       }
-      try {
-        setAgentLoading(true);
-        const response = await writingService.getAgents(token);
-        if (!response.ok) {
-          throw new Error('Failed to fetch agents');
-        }
-        const data: WritingAgentDescriptor[] = await response.json();
-        const mapped: Agent[] = data.map((agent) => ({
-          id: agent.id,
-          name: agent.name,
-          description: agent.description ?? '',
-          image: '',
-          source: 'writing',
-          sources: [],
-          chunks: '0',
-          retriever: '',
-          prompt_id: '',
-          tools: [],
-          tool_details: [],
-          agent_type: 'writing',
-          status: 'published',
-          key: undefined,
-          incoming_webhook_token: undefined,
-          pinned: false,
-          shared: false,
-          shared_token: undefined,
-          shared_metadata: agent.metadata ?? null,
-          created_at: undefined,
-          updated_at: undefined,
-          last_used_at: undefined,
-          json_schema: undefined,
-        }));
-        setAgents(mapped);
-      } catch (err) {
-        console.error('Failed to load agents for writing workspace', err);
-      } finally {
-        setAgentLoading(false);
-      }
-    };
+      const data: WritingAgentDescriptor[] = await response.json();
+      const mapped: Agent[] = data.map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+        description: agent.description ?? '',
+        image: '',
+        source: 'writing',
+        sources: [],
+        chunks: '0',
+        retriever: '',
+        prompt_id: '',
+        tools: [],
+        tool_details: [],
+        agent_type: 'writing',
+        status: 'published',
+        key: undefined,
+        incoming_webhook_token: undefined,
+        pinned: false,
+        shared: false,
+        shared_token: undefined,
+        shared_metadata: agent.metadata ?? null,
+        created_at: undefined,
+        updated_at: undefined,
+        last_used_at: undefined,
+        json_schema: undefined,
+      }));
+      setAgents(mapped);
+    } catch (err) {
+      console.error('Failed to load agents for writing workspace', err);
+    } finally {
+      setAgentLoading(false);
+    }
+  }, [token]);
 
-    ensureAgentsLoaded();
-  }, [agents.length, token]);
+  useEffect(() => {
+    void fetchAgents();
+  }, [fetchAgents]);
+
+  useEffect(() => {
+    if (!isAgentsPopupOpen) {
+      return;
+    }
+    void fetchAgents();
+  }, [fetchAgents, isAgentsPopupOpen]);
 
   useEffect(() => {
     const fetchConfig = async () => {

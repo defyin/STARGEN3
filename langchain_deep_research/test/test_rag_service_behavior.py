@@ -85,7 +85,11 @@ if "application" not in sys.modules:
 
 
 from open_deep_research.configuration import Configuration
-from open_deep_research.rag_service import ConfigurableRAGService, RAGService
+from open_deep_research.rag_service import (
+    ConfigurableRAGService,
+    RAGService,
+    build_node_knowledge_block,
+)
 from open_deep_research.configuration import EmbeddingProvider
 
 
@@ -181,6 +185,25 @@ async def test_rag_service_fallback_builds_index(tmp_path, monkeypatch):
             return self.embed_documents(text)
 
     monkeypatch.setattr(rag_service_module, "ClassicRAG", _InitFailingRAG)
+    class _MockFAISS:
+        def __init__(self):
+            self._store: list[tuple[str, dict]] = []
+
+        @classmethod
+        def from_texts(cls, texts, _embeddings, metadatas=None):
+            instance = cls()
+            meta_iter = metadatas or [{} for _ in texts]
+            instance._store = list(zip(texts, meta_iter))
+            return instance
+
+        def similarity_search_with_score(self, _query, k=4):
+            results = []
+            for text, metadata in self._store[:k]:
+                doc = types.SimpleNamespace(page_content=text, metadata=metadata)
+                results.append((doc, 0.5))
+            return results
+
+    monkeypatch.setattr(rag_service_module, "FAISS", _MockFAISS)
     monkeypatch.setattr(RAGService, "_build_embeddings", lambda self: _StaticEmbeddings())
 
     config = Configuration(
@@ -196,3 +219,102 @@ async def test_rag_service_fallback_builds_index(tmp_path, monkeypatch):
 
     assert results
     assert results[0]["content"]
+
+
+def test_configuration_node_overrides():
+    config = Configuration(
+        rag_enabled=True,
+        rag_active_collections=["base"],
+        node_knowledge_bases={
+            "supervisor": {"enabled": False},
+            "write_research_brief": {
+                "collections": ["alpha"],
+                "top_k": 2,
+                "similarity_threshold": 0.25,
+            },
+        },
+    )
+
+    supervisor_cfg = config.for_node("supervisor")
+    assert supervisor_cfg.rag_enabled is False
+
+    brief_cfg = config.for_node("write_research_brief")
+    assert brief_cfg.rag_active_collections == ["alpha"]
+    assert brief_cfg.rag_retrieval_config.default_top_k == 2
+    assert brief_cfg.rag_retrieval_config.similarity_threshold == 0.25
+
+
+@pytest.mark.asyncio
+async def test_build_node_knowledge_block_formats_results(monkeypatch):
+    from open_deep_research import rag_service as rag_service_module
+
+    monkeypatch.setattr(rag_service_module, "ClassicRAG", _DummyClassicRAG)
+
+    _DummyClassicRAG.responses = {
+        "alpha": [
+            {"text": "DocA content about testing.", "similarity": 0.91, "source": "docA.txt"},
+            {"text": "DocB supporting details.", "similarity": 0.74, "source": "docB.txt"},
+        ]
+    }
+
+    config = Configuration(
+        rag_enabled=True,
+        rag_active_collections=["alpha"],
+        node_knowledge_bases={
+            "supervisor": {
+                "collections": ["alpha"],
+                "top_k": 2,
+                "description": "unit test path",
+            }
+        },
+    )
+
+    block = await build_node_knowledge_block(config, "supervisor", "测试知识库检索")
+
+    assert block is not None
+    assert "节点 supervisor 的知识库参考" in block
+    assert "DocA content" in block
+    assert "alpha" in block
+
+
+def test_resolve_collection_identifier_legacy_alias(monkeypatch):
+    from open_deep_research import rag_service as rag_service_module
+
+    monkeypatch.setattr(rag_service_module, "_get_sources_collection", lambda: None)
+    rag_service_module._COLLECTION_CACHE.clear()
+
+    identifier = rag_service_module._resolve_collection_identifier("ultimate_success")
+    assert identifier == "68d50f5842fe52f855f09856"
+
+
+def test_resolve_collection_identifier_human_name(monkeypatch):
+    from open_deep_research import rag_service as rag_service_module
+
+    monkeypatch.setattr(rag_service_module, "_get_sources_collection", lambda: None)
+    rag_service_module._COLLECTION_CACHE.clear()
+
+    identifier = rag_service_module._resolve_collection_identifier("知识库最终版，已检查.txt")
+    assert identifier == "68d50f5842fe52f855f09856"
+
+
+def test_resolve_collection_identifier_via_database(monkeypatch):
+    from open_deep_research import rag_service as rag_service_module
+
+    rag_service_module._COLLECTION_CACHE.clear()
+
+    class _MockCollection:
+        def __init__(self):
+            self.queries = []
+
+        def find_one(self, query):
+            self.queries.append(query)
+            if query.get("name") == "自定义知识库":
+                return {"_id": "abc123def456abc123def456"}
+            return None
+
+    dummy_collection = _MockCollection()
+    monkeypatch.setattr(rag_service_module, "_get_sources_collection", lambda: dummy_collection)
+
+    identifier = rag_service_module._resolve_collection_identifier("自定义知识库")
+    assert identifier == "abc123def456abc123def456"
+    assert {"name": "自定义知识库"} in dummy_collection.queries

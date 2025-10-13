@@ -44,9 +44,9 @@ config:
     embedding_api_base: ${OPENAI_API_BASE:https://xiaoai.plus/v1}
     embedding_dimensions: 3072
     active_collections:
-      - ultimate_success
-      - final_success
-      - working_rag
+      - 知识库最终版，已检查.txt
+      - 指导原则未废止.txt
+      - test_txt.txt
     retrieval:
       default_top_k: 8
       similarity_threshold: 0.5
@@ -58,6 +58,43 @@ config:
       reranker_endpoint: ${BGE_RERANKER_ENDPOINT:http://localhost:9000/rerank}
       reranker_timeout: ${BGE_RERANKER_TIMEOUT:2.0}
       reranker_max_candidates: 40
+    nodes:
+      clarify_with_user:
+        enabled: false
+        description: "澄清阶段只面向用户提问，不触发知识库。"
+      write_research_brief:
+        enabled: true
+        collections:
+          - 知识库最终版，已检查.txt
+        top_k: 3
+        similarity_threshold: 0.45
+        include_metadata: false
+        description: "在撰写研究简报前读取核心成功案例。"
+      supervisor:
+        enabled: true
+        collections:
+          - 知识库最终版，已检查.txt
+          - 指导原则未废止.txt
+        top_k: 4
+        similarity_threshold: 0.4
+        description: "研究总监在规划子任务时需要依赖成功策略。"
+      researcher:
+        enabled: true
+        collections:
+          - 知识库最终版，已检查.txt
+          - 指导原则未废止.txt
+          - test_txt.txt
+        top_k: 8
+        similarity_threshold: 0.35
+        description: "研究节点保留对所有集合的访问权，维持现有行为。"
+      final_report_generation:
+        enabled: true
+        collections:
+          - 指导原则未废止.txt
+          - test_txt.txt
+        top_k: 6
+        similarity_threshold: 0.42
+        description: "写作节点偏向最终结论与执行材料。"
   tools:
     forward_semantic:
       enabled: true
@@ -68,6 +105,8 @@ config:
       fields: title,authors,year,abstract,citationCount,venue,openAccessPdf
       recommendations_enabled: true
       recommendation_limit: 20
+      endpoint_path: /forward_semantic/search
+      http_method: GET
     pubmed:
       enabled: true
     arxiv:
@@ -82,7 +121,7 @@ config:
   extra:
     output_filename: complete_research_framework_result.md
     summary:
-      - RAG集合: ultimate_success (ID=68d50f5842fe52f855f09856), final_success (ID=68d26a9242fe52f855f09854), working_rag (ID=68d26a7342fe52f855f09853)
+      - RAG集合: 知识库最终版，已检查.txt, 指导原则未废止.txt, test_txt.txt
       - 嵌入模型: text-embedding-3-large
       - Forward Semantic: 已启用
       - Forward Semantic最大条数: 300

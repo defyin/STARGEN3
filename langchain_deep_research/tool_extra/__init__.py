@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, Tuple, Sequence
 
 import httpx
 from httpx import HTTPError, HTTPStatusError
@@ -47,6 +47,13 @@ class ForwardSemanticTool(BaseTool):
         object.__setattr__(self, "_fields", (config.forward_semantic_fields if config else None) or "title,authors,year,abstract,citationCount,venue,openAccessPdf")
         object.__setattr__(self, "_recommendations_enabled", bool(config.forward_semantic_recommendations_enabled) if config else False)
         object.__setattr__(self, "_recommendation_limit", max(1, int(config.forward_semantic_recommendation_limit)) if config else 10)
+        endpoint = (config.forward_semantic_endpoint_path or "") if config else ""
+        endpoint = endpoint.strip()
+        if endpoint and not endpoint.startswith("/"):
+            endpoint = f"/{endpoint}"
+        object.__setattr__(self, "_endpoint_path", endpoint)
+        method = (config.forward_semantic_http_method if config else "POST") or "POST"
+        object.__setattr__(self, "_http_method", method.upper())
 
     # ------------------------------------------------------------------
     # LangChain tool entrypoints
@@ -101,7 +108,9 @@ class ForwardSemanticTool(BaseTool):
             "fields": self._fields,
         }
         if year:
-            payload["year"] = int(year)
+            parsed_year = self._parse_year(year)
+            if parsed_year is not None:
+                payload["year"] = parsed_year
         if self._recommendations_enabled:
             payload["include_recommendations"] = True
             payload["recommendation_limit"] = self._recommendation_limit
@@ -109,38 +118,59 @@ class ForwardSemanticTool(BaseTool):
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Accept": "application/json",
-            "Content-Type": "application/json",
         }
+        if self._http_method == "POST":
+            headers["Content-Type"] = "application/json"
 
         last_error: Optional[str] = None
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            for suffix in self._candidate_paths():
-                endpoint = f"{self._base_url}{suffix}"
-                try:
-                    response = await client.post(endpoint, json=payload, headers=headers)
-                    response.raise_for_status()
-                except HTTPStatusError as exc:  # pragma: no cover - network failure path
-                    status = exc.response.status_code
-                    text = exc.response.text[:200]
-                    last_error = f"{status}: {text}"
-                    if status in {404, 405}:
-                        continue
-                    raise RuntimeError(
-                        f"Forward Semantic API rejected request with status {status}: {exc.response.text}"
-                    ) from exc
-                except HTTPError as exc:  # pragma: no cover - network failure path
-                    raise RuntimeError(f"Forward Semantic API request failed: {exc}") from exc
+        candidate_paths = self._candidate_paths()
 
-                data = response.json()
-                items = self._extract_items(data)
-                return [self._normalize_item(item) for item in items]
+        methods = self._http_methods_to_try()
+
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            for suffix in candidate_paths:
+                endpoint = f"{self._base_url}{suffix}"
+                for method in methods:
+                    attempt = 0
+                    while attempt < 3:
+                        attempt += 1
+                        try:
+                            response = await self._dispatch_request(
+                                client,
+                                method,
+                                endpoint,
+                                payload,
+                                headers,
+                            )
+                            response.raise_for_status()
+                        except HTTPStatusError as exc:  # pragma: no cover - network failure path
+                            status = exc.response.status_code
+                            text = exc.response.text[:200]
+                            last_error = f"{status}: {text}"
+                            if status == 429 and attempt < 3:
+                                await asyncio.sleep(max(self._rate_limit, 1.0))
+                                continue
+                            if status in {404, 405}:
+                                break
+                            raise RuntimeError(
+                                f"Forward Semantic API rejected request with status {status}: {exc.response.text}"
+                            ) from exc
+                        except HTTPError as exc:  # pragma: no cover - network failure path
+                            last_error = str(exc)
+                            break
+                        else:
+                            data = response.json()
+                            items = self._extract_items(data)
+                            return [self._normalize_item(item) for item in items]
+                    if last_error and "429" in last_error:
+                        break  # do not try alternate methods if rate limited
 
         if last_error:
             raise RuntimeError(
                 "Forward Semantic API endpoint could not be resolved. "
                 "Tried paths: "
-                + ", ".join(self._candidate_paths())
+                + ", ".join(candidate_paths)
                 + f". Last error: {last_error}"
             )
         raise RuntimeError("Forward Semantic API endpoint could not be resolved.")
@@ -152,6 +182,43 @@ class ForwardSemanticTool(BaseTool):
         if requested is None:
             requested = self._max_results
         return max(1, min(int(requested), self._max_results))
+
+    def _parse_year(self, value: Any) -> Optional[int]:
+        if value is None:
+            return None
+        if isinstance(value, int):
+            return value
+        text = str(value).strip()
+        if not text:
+            return None
+        digits = ""
+        for char in text:
+            if char.isdigit():
+                digits += char
+            else:
+                break
+        if len(digits) == 4:
+            try:
+                return int(digits)
+            except ValueError:
+                return None
+        try:
+            return int(text)
+        except ValueError:
+            _LOGGER.debug("Unable to parse year value '%s'; skipping year filter.", value)
+            return None
+
+    async def _dispatch_request(
+        self,
+        client: httpx.AsyncClient,
+        method: str,
+        endpoint: str,
+        payload: dict[str, Any],
+        headers: dict[str, str],
+    ) -> httpx.Response:
+        if method == "GET":
+            return await client.get(endpoint, params=payload, headers=headers)
+        return await client.post(endpoint, json=payload, headers=headers)
 
     def _extract_items(self, data: Any) -> list[dict[str, Any]]:
         if isinstance(data, dict):
@@ -167,13 +234,24 @@ class ForwardSemanticTool(BaseTool):
             return [item for item in data if isinstance(item, dict)]
         return []
 
-    def _candidate_paths(self) -> tuple[str, ...]:
-        return (
+    def _candidate_paths(self) -> Tuple[str, ...]:
+        defaults = (
             "/forward/semantic/search",
             "/forward_semantic/search",
             "/semantic/search",
             "/academic/search",
         )
+        if self._endpoint_path:
+            if self._endpoint_path in defaults:
+                return defaults
+            return (self._endpoint_path,) + defaults
+        return defaults
+
+    def _http_methods_to_try(self) -> Sequence[str]:
+        base_method = self._http_method if self._http_method in {"GET", "POST"} else "POST"
+        if base_method == "GET":
+            return ("GET", "POST")
+        return ("POST", "GET")
 
     def _normalize_item(self, item: dict[str, Any]) -> dict[str, Any]:
         authors = self._ensure_authors(item.get("authors"))

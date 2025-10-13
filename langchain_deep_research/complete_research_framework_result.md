@@ -11,7 +11,7 @@
   - 回答: 降解性能
 
 ## 配置摘要
-- {'RAG集合': 'ultimate_success, final_success, working_rag'}
+- {'RAG集合': '知识库最终版，已检查.txt, 指导原则未废止.txt, test_txt.txt'}
 - {'嵌入模型': 'text-embedding-3-large'}
 - {'Forward Semantic': '已启用'}
 - {'Forward Semantic最大条数': 300}
@@ -747,4 +747,3 @@ Leeds-Keio韧带也是一种基于涤纶的合成韧带，其在ACL重建中的�
 [73] Complex knee injuries treated in acute phase: Long-term results using Ligament Augmentation and Reconstruction System artificial ligament (2018): https://doi.org/10.5312/wjo.v9.i3.24
 [74] Influence of spin finish on degradation, functionalization and long-term storage of polyethylene terephthalate fabrics dedicated to ligament prostheses (2020): https://www.nature.com/articles/s41598-021-83572-8.pdf
 [75] Long-term outcome following synthetical reconstruction of the medial collateral tarsal ligament in a dog (2022): https://doi.org/10.5455/ovj.2022.v12.i3.11
-

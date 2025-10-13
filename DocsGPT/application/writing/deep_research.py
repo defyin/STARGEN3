@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import asdict, dataclass
-from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from open_deep_research.instances import InstanceRegistry
 from open_deep_research.session_runner import (
@@ -35,9 +34,60 @@ class AgentDescriptor:
         return asdict(self)
 
 
-@lru_cache(maxsize=1)
+_REGISTRY_CACHE: Optional[InstanceRegistry] = None
+_REGISTRY_SIGNATURE: Tuple[int, float, float] = (0, 0.0, 0.0)
+
+
+def _compute_instance_signature(root: Path) -> Tuple[int, float, float]:
+    if not root.exists():
+        return (0, 0.0, 0.0)
+
+    files: List[Path] = []
+    for pattern in ("*.yml", "*.yaml"):
+        files.extend(root.glob(pattern))
+
+    if not files:
+        return (0, 0.0, 0.0)
+
+    max_mtime = 0.0
+    sum_mtime = 0.0
+    valid_count = 0
+    for path in files:
+        try:
+            mtime = path.stat().st_mtime
+        except FileNotFoundError:  # pragma: no cover - file removed during scan
+            continue
+        max_mtime = max(max_mtime, mtime)
+        sum_mtime += mtime
+        valid_count += 1
+
+    return (valid_count, max_mtime, sum_mtime)
+
+
+def _reset_registry_cache() -> None:
+    """Reset cached registry state (primarily for testing)."""
+
+    global _REGISTRY_CACHE, _REGISTRY_SIGNATURE
+    _REGISTRY_CACHE = None
+    _REGISTRY_SIGNATURE = (0, 0.0, 0.0)
+
+
 def _get_registry() -> InstanceRegistry:
-    return InstanceRegistry(root=_INSTANCE_ROOT)
+    """Return a cached registry, reloading when YAML files change."""
+
+    global _REGISTRY_CACHE, _REGISTRY_SIGNATURE
+
+    signature = _compute_instance_signature(_INSTANCE_ROOT)
+    if _REGISTRY_CACHE is None:
+        _REGISTRY_CACHE = InstanceRegistry(root=_INSTANCE_ROOT)
+        _REGISTRY_SIGNATURE = signature
+        return _REGISTRY_CACHE
+
+    if signature != _REGISTRY_SIGNATURE:
+        _REGISTRY_CACHE.reload()
+        _REGISTRY_SIGNATURE = signature
+
+    return _REGISTRY_CACHE
 
 
 def list_agents() -> List[AgentDescriptor]:
@@ -103,4 +153,5 @@ __all__ = [
     "AgentDescriptor",
     "list_agents",
     "run_session_sync",
+    "_reset_registry_cache",
 ]

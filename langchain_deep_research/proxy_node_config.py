@@ -74,7 +74,11 @@ def get_optimized_config_for_proxy():
             "rag_embedding_model": "text-embedding-3-large",
             "rag_embedding_api_base": "https://xiaoai.plus/v1",
             "rag_embedding_dimensions": 3072,
-            "rag_active_collections": ["ultimate_success", "final_success", "working_rag"],
+            "rag_active_collections": [
+                "知识库最终版，已检查.txt",
+                "指导原则未废止.txt",
+                "test_txt.txt",
+            ],
             
             # 转发节点优化配置
             "rag_retrieval_config": {

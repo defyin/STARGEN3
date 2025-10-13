@@ -12,7 +12,7 @@ import os  # 操作系统接口，用于文件和目录操作
 import shutil  # 高级文件操作，用于复制和移动文件
 import string  # 字符串常量和操作，用于生成随机字符串
 import tempfile  # 临时文件处理，用于创建临时目录和文件
-from typing import Any, Dict  # 类型提示，用于代码类型检查
+from typing import Any, Dict, Optional, Union  # 类型提示，用于代码类型检查
 import zipfile  # ZIP文件处理，用于解压缩文件
 
 from collections import Counter  # 计数器，用于统计和计数操作
@@ -49,6 +49,75 @@ MAX_TOKENS = int(os.getenv("CLASSIC_MAX_TOKENS", "1250"))  # 经典分块上限
 STRUCTURED_CHUNK_SIZE = int(os.getenv("STRUCTURED_CHUNK_SIZE", "600"))
 STRUCTURED_CHUNK_OVERLAP = int(os.getenv("STRUCTURED_CHUNK_OVERLAP", "120"))
 RECURSION_DEPTH = 2  # 递归深度，用于ZIP文件解压的最大嵌套层数
+
+TokenCacheValue = Optional[Union[str, datetime.datetime]]
+_INTERNAL_TOKEN_CACHE: Dict[str, TokenCacheValue] = {
+    "token": None,
+    "expires_at": None,
+}
+
+
+def _clear_internal_token_cache() -> None:
+    _INTERNAL_TOKEN_CACHE["token"] = None
+    _INTERNAL_TOKEN_CACHE["expires_at"] = None
+
+
+def _get_internal_service_token() -> Optional[str]:
+    """
+    Retrieve (and cache) the JWT used by background workers to access internal APIs.
+    Retains the token until it expires or becomes invalid.
+    """
+    username = settings.INTERNAL_SERVICE_USERNAME
+    password = settings.INTERNAL_SERVICE_PASSWORD
+
+    if not username or not password:
+        return None
+
+    cached_token = _INTERNAL_TOKEN_CACHE.get("token")
+    cached_expiry = _INTERNAL_TOKEN_CACHE.get("expires_at")
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    if cached_token and isinstance(cached_expiry, datetime.datetime):
+        if cached_expiry > now:
+            return cached_token
+
+    try:
+        response = requests.post(
+            urljoin(settings.API_URL, "/api/auth/login"),
+            json={"username": username, "password": password},
+            timeout=30,
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        logging.error("Failed to obtain internal service token: %s", exc)
+        _clear_internal_token_cache()
+        return None
+
+    data = response.json() if response.content else {}
+    token = data.get("token")
+    expires_at_raw = data.get("expires_at")
+
+    expires_at: Optional[datetime.datetime] = None
+    if isinstance(expires_at_raw, str):
+        try:
+            expires_at = datetime.datetime.fromisoformat(expires_at_raw)
+        except ValueError:
+            expires_at = None
+
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=datetime.timezone.utc)
+
+    if expires_at is None:
+        expires_at = now + datetime.timedelta(minutes=10)
+
+    if token:
+        _INTERNAL_TOKEN_CACHE["token"] = token
+        _INTERNAL_TOKEN_CACHE["expires_at"] = expires_at
+        return token
+
+    logging.error("Internal service login did not return a token")
+    _clear_internal_token_cache()
+    return None
 
 
 # 工具函数定义 - 用于文档处理的辅助功能
@@ -141,41 +210,72 @@ def upload_index(full_path, file_data):
         full_path: 索引文件的完整路径
         file_data: 文件数据信息
     """
-    files = None  # 初始化文件列表变量
-    try:
-        if settings.VECTOR_STORE == "faiss":  # 如果使用FAISS向量存储
-            faiss_path = full_path + "/index.faiss"  # 构建FAISS索引文件路径
-            pkl_path = full_path + "/index.pkl"  # 构建FAISS pickle文件路径
+    api_url = urljoin(settings.API_URL, "/api/upload_index")
 
-            if not os.path.exists(faiss_path):  # 检查FAISS索引文件是否存在
-                logging.error(f"FAISS index file not found: {faiss_path}")  # 记录文件不存在错误
-                raise FileNotFoundError(f"FAISS index file not found: {faiss_path}")  # 抛出文件未找到异常
+    if settings.VECTOR_STORE == "faiss":
+        faiss_path = os.path.join(full_path, "index.faiss")
+        pkl_path = os.path.join(full_path, "index.pkl")
 
-            if not os.path.exists(pkl_path):  # 检查FAISS pickle文件是否存在
-                logging.error(f"FAISS pickle file not found: {pkl_path}")  # 记录文件不存在错误
-                raise FileNotFoundError(f"FAISS pickle file not found: {pkl_path}")  # 抛出文件未找到异常
+        if not os.path.exists(faiss_path):
+            logging.error(f"FAISS index file not found: {faiss_path}")
+            raise FileNotFoundError(f"FAISS index file not found: {faiss_path}")
 
-            files = {
-                "file_faiss": open(faiss_path, "rb"),
-                "file_pkl": open(pkl_path, "rb"),
-            }
-            response = requests.post(
-                urljoin(settings.API_URL, "/api/upload_index"),
-                files=files,
-                data=file_data,
-            )
-        else:
-            response = requests.post(
-                urljoin(settings.API_URL, "/api/upload_index"), data=file_data
-            )
-        response.raise_for_status()
-    except (requests.RequestException, FileNotFoundError) as e:
-        logging.error(f"Error uploading index: {e}")
-        raise
-    finally:
-        if settings.VECTOR_STORE == "faiss" and files is not None:
-            for file in files.values():
-                file.close()
+        if not os.path.exists(pkl_path):
+            logging.error(f"FAISS pickle file not found: {pkl_path}")
+            raise FileNotFoundError(f"FAISS pickle file not found: {pkl_path}")
+
+    last_exception: Optional[Exception] = None
+    last_response: Optional[requests.Response] = None
+
+    for attempt in range(2):
+        headers: Dict[str, str] = {}
+        token = _get_internal_service_token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
+        try:
+            if settings.VECTOR_STORE == "faiss":
+                with open(faiss_path, "rb") as faiss_file, open(pkl_path, "rb") as pkl_file:
+                    files = {
+                        "file_faiss": faiss_file,
+                        "file_pkl": pkl_file,
+                    }
+                    response = requests.post(
+                        api_url,
+                        files=files,
+                        data=file_data,
+                        headers=headers,
+                    )
+            else:
+                response = requests.post(
+                    api_url,
+                    data=file_data,
+                    headers=headers,
+                )
+        except (requests.RequestException, FileNotFoundError) as exc:
+            logging.error(f"Error uploading index: {exc}")
+            last_exception = exc
+            break
+
+        last_response = response
+
+        if response.status_code == 401 and attempt == 0:
+            logging.warning("Upload index request unauthorized; refreshing internal token.")
+            _clear_internal_token_cache()
+            continue
+
+        try:
+            response.raise_for_status()
+            return
+        except requests.HTTPError as exc:
+            last_exception = exc
+            break
+
+    if last_exception:
+        raise last_exception
+
+    if last_response is not None:
+        last_response.raise_for_status()
 
 
 def run_agent_logic(agent_config, input_data):

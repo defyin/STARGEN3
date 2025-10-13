@@ -60,9 +60,9 @@ function Upload({
   onSuccessfulUpload?: () => void;
 }) {
   const token = useSelector(selectToken);
-  const [docName, setDocName] = useState(receivedFile[0]?.name);
+  const [docName, setDocName] = useState(receivedFile[0]?.name ?? '');
   const [remoteName, setRemoteName] = useState('');
-  const [files, setfiles] = useState<File[]>(receivedFile);
+  const [files, setfiles] = useState<File[]>(receivedFile ?? []);
   const [activeTab, setActiveTab] = useState<string | null>(renderTab);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
 
@@ -333,12 +333,15 @@ function Upload({
     const dispatch = useDispatch();
 
     useEffect(() => {
+      if (!token) {
+        return;
+      }
       let timeoutID: number | undefined;
 
       if ((progress?.percentage ?? 0) < 100) {
         timeoutID = setTimeout(() => {
           userService
-            .getTaskStatus(progress?.taskId as string, null)
+            .getTaskStatus(progress?.taskId as string, token)
             .then((data) => data.json())
             .then((data) => {
               if (data.status == 'SUCCESS') {
@@ -415,7 +418,7 @@ function Upload({
           clearTimeout(timeoutID);
         }
       };
-    }, [progress, dispatch]);
+    }, [progress, dispatch, token]);
     return (
       <Progress
         title={t('modals.uploadDoc.progress.training')}

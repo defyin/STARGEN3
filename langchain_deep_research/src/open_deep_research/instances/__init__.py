@@ -331,6 +331,24 @@ def _extract_rag_settings(rag_block: Mapping[str, Any]) -> Dict[str, Any]:
         overrides["rag_retrieval_config"] = rag_block["retrieval"]
     if "high_recall" in rag_block and isinstance(rag_block["high_recall"], Mapping):
         overrides["high_recall_config"] = rag_block["high_recall"]
+    if "nodes" in rag_block and isinstance(rag_block["nodes"], Mapping):
+        node_configs: Dict[str, Dict[str, Any]] = {}
+        for node_name, node_value in rag_block["nodes"].items():
+            if not isinstance(node_value, Mapping):
+                continue
+            node_dict: Dict[str, Any] = {}
+            for key in ("enabled", "data_path", "top_k", "similarity_threshold", "include_metadata", "description"):
+                if key in node_value:
+                    node_dict[key] = node_value[key]
+            collections = node_value.get("collections")
+            if isinstance(collections, str):
+                node_dict["collections"] = [collections]
+            elif isinstance(collections, Iterable):
+                node_dict["collections"] = [str(item) for item in collections]
+            if node_dict:
+                node_configs[node_name] = node_dict
+        if node_configs:
+            overrides["node_knowledge_bases"] = node_configs
     return overrides
 
 
@@ -355,6 +373,10 @@ def _extract_tool_settings(tools_block: Mapping[str, Any], metadata: Dict[str, A
                 overrides["forward_semantic_recommendations_enabled"] = forward["recommendations_enabled"]
             if "recommendation_limit" in forward:
                 overrides["forward_semantic_recommendation_limit"] = forward["recommendation_limit"]
+            if "endpoint_path" in forward:
+                overrides["forward_semantic_endpoint_path"] = forward["endpoint_path"]
+            if "http_method" in forward:
+                overrides["forward_semantic_http_method"] = forward["http_method"]
     if "semantic_scholar" in tools_block:
         scholar = tools_block["semantic_scholar"]
         if isinstance(scholar, Mapping):

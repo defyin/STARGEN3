@@ -176,7 +176,23 @@ class EmbeddingsSingleton:
     @staticmethod
     def _create_instance(embeddings_name, *args, **kwargs):
         if embeddings_name == "openai_text-embedding-ada-002":
-            return OpenAIEmbeddings(*args, **kwargs)
+            params = dict(kwargs)
+            params.setdefault("model", "text-embedding-ada-002")
+            return OpenAIEmbeddings(**params)
+
+        if embeddings_name.startswith("openai_"):
+            params = dict(kwargs)
+            params.setdefault("model", embeddings_name.split("openai_", 1)[1])
+            return OpenAIEmbeddings(**params)
+
+        if embeddings_name in {
+            "text-embedding-ada-002",
+            "text-embedding-3-large",
+            "text-embedding-3-small",
+        } or embeddings_name.startswith("text-embedding-"):
+            params = dict(kwargs)
+            params.setdefault("model", embeddings_name)
+            return OpenAIEmbeddings(**params)
 
         if embeddings_name in {
             "huggingface_sentence-transformers/all-mpnet-base-v2",
@@ -257,6 +273,51 @@ class BaseVectorStore(ABC):
         elif embeddings_name == "custom_gemini_embedding":
             embedding_instance = EmbeddingsSingleton.get_instance(
                 embeddings_name, embeddings_key=embeddings_key
+            )
+        elif embeddings_name.startswith("openai_text-embedding-"):
+            embedding_kwargs = {}
+            model_name = embeddings_name.split("openai_", 1)[1]
+            key = (
+                embeddings_key
+                or settings.EMBEDDINGS_KEY
+                or settings.API_KEY
+                or settings.DOCSGPT_PUBLIC_API_KEY
+            )
+            if key:
+                embedding_kwargs["openai_api_key"] = key
+            base_url = (
+                settings.OPENAI_API_BASE
+                or settings.OPENAI_BASE_URL
+                or settings.DOCSGPT_PUBLIC_BASE_URL
+            )
+            if base_url:
+                embedding_kwargs["openai_api_base"] = base_url.rstrip("/")
+            embedding_kwargs["model"] = model_name
+            embedding_instance = EmbeddingsSingleton.get_instance(
+                embeddings_name, **embedding_kwargs
+            )
+        elif embeddings_name.startswith("text-embedding-") or embeddings_name in {
+            "text-embedding-ada-002",
+        }:
+            embedding_kwargs = {}
+            key = (
+                embeddings_key
+                or settings.EMBEDDINGS_KEY
+                or settings.API_KEY
+                or settings.DOCSGPT_PUBLIC_API_KEY
+            )
+            if key:
+                embedding_kwargs["openai_api_key"] = key
+            base_url = (
+                settings.OPENAI_API_BASE
+                or settings.OPENAI_BASE_URL
+                or settings.DOCSGPT_PUBLIC_BASE_URL
+            )
+            if base_url:
+                embedding_kwargs["openai_api_base"] = base_url.rstrip("/")
+            embedding_kwargs["model"] = embeddings_name
+            embedding_instance = EmbeddingsSingleton.get_instance(
+                embeddings_name, **embedding_kwargs
             )
         else:
             embedding_instance = EmbeddingsSingleton.get_instance(embeddings_name)

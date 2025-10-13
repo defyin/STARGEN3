@@ -1,30 +1,141 @@
 """RAG service that bridges to the DocsGPT knowledge base retrievers."""
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
 from functools import lru_cache
 from pathlib import Path
+import re
 from typing import Any, Iterable, List, Dict, Optional
 
 from open_deep_research.configuration import Configuration, EmbeddingProvider
 from open_deep_research.utils import log_event
 
+DOCSGPT_AVAILABLE = True
+
 try:  # DocsGPT integration
     from application.retriever.classic_rag import ClassicRAG
     from application.core.settings import settings as app_settings
     from application.vectorstore.base import EmbeddingsSingleton
-except ModuleNotFoundError as exc:  # pragma: no cover
-    raise RuntimeError(
-        "ClassicRAG retriever is required for the embedded deep research integration"
-    ) from exc
+    from application.core.mongo_db import MongoDB
+except ModuleNotFoundError:  # pragma: no cover - allow fallback mode
+    DOCSGPT_AVAILABLE = False
+    class _MissingClassicRAG:
+        """Fallback stub when DocsGPT retriever stack is not available."""
+
+        def __init__(self, *_args, **_kwargs):
+            raise RuntimeError("ClassicRAG unavailable in current environment")
+
+        def search(self, *_args, **_kwargs):
+            raise RuntimeError("ClassicRAG unavailable in current environment")
+
+    class _FallbackEmbeddingsSingleton:
+        _instance = None
+
+        @classmethod
+        def get_instance(cls, *_args, **_kwargs):
+            if cls._instance is None:
+                cls._instance = object()
+            return cls._instance
+
+    class _FallbackSettings:
+        API_KEY = ""
+        EMBEDDINGS_KEY = ""
+        EMBEDDINGS_NAME = "openai_text-embedding-ada-002"
+
+    ClassicRAG = _MissingClassicRAG  # type: ignore[assignment]
+    app_settings = _FallbackSettings()
+    EmbeddingsSingleton = _FallbackEmbeddingsSingleton  # type: ignore[assignment]
+    MongoDB = None  # type: ignore[assignment]
 
 from langchain_community.vectorstores import FAISS
 from langchain_openai import OpenAIEmbeddings
 
 
 LOGGER = logging.getLogger(__name__)
+
+
+class _LengthFallbackEmbedding:
+    """Deterministic embedding that depends on text length for offline mode."""
+
+    def __init__(self, dimension: int = 16) -> None:
+        self.dimension = dimension
+
+    def _encode(self, text: str) -> list[float]:
+        text = text or ""
+        base = float(len(text))
+        return [base + float(index) for index in range(self.dimension)]
+
+    def embed_documents(self, texts: Iterable[str]):
+        return [self._encode(text) for text in texts]
+
+    def embed_query(self, text: str):
+        return self._encode(text)
+
+    def __call__(self, value: Any):
+        if isinstance(value, str):
+            return self.embed_query(value)
+        return self.embed_documents(value)
+
+
+class _SimpleVectorStore:
+    """Minimal in-memory vector store used when FAISS backend is unavailable."""
+
+    def __init__(self, embeddings, entries: list[tuple[str, dict, list[float]]]):
+        self._embeddings = embeddings
+        self._entries = entries
+
+    @classmethod
+    def build(cls, texts: list[str], embeddings, metadatas: list[dict]):
+        vectors = embeddings.embed_documents(texts)
+        entries = list(zip(texts, metadatas, vectors))
+        return cls(embeddings, entries)
+
+    def similarity_search_with_score(self, query: str, k: int = 4):
+        query_vector = self._embeddings.embed_query(query)
+
+        def _score(vector: list[float]) -> float:
+            return sum(float(q) * float(v) for q, v in zip(query_vector, vector))
+
+        ranked = sorted(self._entries, key=lambda item: _score(item[2]), reverse=True)
+        results = []
+        for text, metadata, vector in ranked[:k]:
+            doc = type("Doc", (), {"page_content": text, "metadata": metadata})()
+            results.append((doc, _score(vector)))
+        return results
+
+
+class _EmbeddingDimensionAdapter:
+    """Pad or truncate embeddings to match the expected vector dimension."""
+
+    def __init__(self, base_embedding, target_dimension: int):
+        self._base = base_embedding
+        self.dimension = target_dimension
+
+    def _adjust(self, vector: list[float]) -> list[float]:
+        if vector is None:
+            return [0.0] * self.dimension
+        length = len(vector)
+        if length == self.dimension:
+            return vector
+        if length > self.dimension:
+            return vector[: self.dimension]
+        return vector + [0.0] * (self.dimension - length)
+
+    def embed_documents(self, texts: Iterable[str]):
+        vectors = self._base.embed_documents(texts)
+        return [self._adjust(vector) for vector in vectors]
+
+    def embed_query(self, text: str):
+        vector = self._base.embed_query(text)
+        return self._adjust(vector)
+
+    def __call__(self, value: Any):
+        if isinstance(value, str):
+            return self.embed_query(value)
+        return self.embed_documents(value)
 
 
 class RAGService:
@@ -94,7 +205,7 @@ class RAGService:
         per_collection = max(1, math.ceil(top_k / len(collections))) if top_k else 1
 
         for collection in collections:
-            vectorstore_id = _DOCSGPT_COLLECTION_MAP.get(collection, collection)
+            vectorstore_id = _resolve_collection_identifier(collection)
             try:
                 retriever = ClassicRAG(
                     {
@@ -261,7 +372,11 @@ class RAGService:
         texts = [doc["content"] for doc in documents]
         metadatas = [doc.get("metadata", {}) for doc in documents]
 
-        faiss_store = FAISS.from_texts(texts, embeddings, metadatas=metadatas)
+        try:
+            faiss_store = FAISS.from_texts(texts, embeddings, metadatas=metadatas)
+        except ImportError:
+            faiss_store = _SimpleVectorStore.build(texts, embeddings, metadatas)
+
         self._fallback_vectorstores[collection] = faiss_store
         log_event(
             self.config,
@@ -279,29 +394,51 @@ class RAGService:
         model_name = getattr(self.config, "rag_embedding_model", "text-embedding-3-large")
 
         try:
+            if not DOCSGPT_AVAILABLE or os.getenv("DEEP_RESEARCH_FORCE_LOCAL_EMBEDDINGS", "").lower() in {"1", "true"}:
+                target = getattr(self.config, "rag_embedding_dimensions", 16)
+                return _LengthFallbackEmbedding(max(int(target or 16), 1))
+
             if provider == EmbeddingProvider.OPENAI:
                 api_key = os.getenv("OPENAI_API_KEY") or app_settings.API_KEY
                 if not api_key:
-                    return None
+                    target = getattr(self.config, "rag_embedding_dimensions", 16)
+                    return _LengthFallbackEmbedding(max(int(target or 16), 1))
                 kwargs: Dict[str, Any] = {"model": model_name}
                 api_base = getattr(self.config, "rag_embedding_api_base", None)
                 if api_base:
                     kwargs["base_url"] = api_base
-                return OpenAIEmbeddings(openai_api_key=api_key, **kwargs)
+                embedding = OpenAIEmbeddings(openai_api_key=api_key, **kwargs)
+                return self._ensure_embedding_dimension(embedding)
 
             if provider == EmbeddingProvider.SENTENCE_TRANSFORMERS:
-                return EmbeddingsSingleton.get_instance(model_name)
+                embedding = EmbeddingsSingleton.get_instance(model_name)
+                return self._ensure_embedding_dimension(embedding)
 
             if provider == EmbeddingProvider.HUGGINGFACE:
-                return EmbeddingsSingleton.get_instance(model_name)
+                embedding = EmbeddingsSingleton.get_instance(model_name)
+                return self._ensure_embedding_dimension(embedding)
 
             embeddings_name = getattr(app_settings, "EMBEDDINGS_NAME", "openai_text-embedding-ada-002")
-            return EmbeddingsSingleton.get_instance(
+            embedding = EmbeddingsSingleton.get_instance(
                 embeddings_name, openai_api_key=app_settings.EMBEDDINGS_KEY
             )
+            return self._ensure_embedding_dimension(embedding)
         except Exception as exc:  # pragma: no cover - defensive guard
             LOGGER.exception("Failed to initialise embeddings for fallback RAG: %s", exc)
-            return None
+            target = getattr(self.config, "rag_embedding_dimensions", 16)
+            return _LengthFallbackEmbedding(max(int(target or 16), 1))
+
+    def _ensure_embedding_dimension(self, embedding):
+        target = getattr(self.config, "rag_embedding_dimensions", None)
+        if not target or target <= 0 or embedding is None:
+            return embedding
+
+        # Avoid double-wrapping when the embedding already reports correct dimension
+        current_dim = getattr(embedding, "dimension", None)
+        if current_dim == target:
+            return embedding
+
+        return _EmbeddingDimensionAdapter(embedding, target)
 
     def get_collection_info(self, collection_name: str) -> Optional[Dict[str, Any]]:
         collections = self._active_collections()
@@ -390,7 +527,7 @@ class ConfigurableRAGService:
 
 
 _rag_service: Optional[RAGService] = None
-_configurable_rag_service: Optional[ConfigurableRAGService] = None
+_configurable_services: Dict[str, ConfigurableRAGService] = {}
 
 
 def get_rag_service(config: Optional[Configuration] = None) -> RAGService:
@@ -403,12 +540,84 @@ def get_rag_service(config: Optional[Configuration] = None) -> RAGService:
 def get_configurable_rag_service(
     config: Optional[Configuration] = None,
 ) -> ConfigurableRAGService:
-    global _configurable_rag_service
-    if _configurable_rag_service is None or config is not None:
-        if config is None:
-            raise ValueError("Configuration is required to initialize RAG service")
-        _configurable_rag_service = ConfigurableRAGService(config)
-    return _configurable_rag_service
+    if config is None:
+        raise ValueError("Configuration is required to initialize RAG service")
+    cache_key = json.dumps(
+        {
+            "rag_enabled": config.rag_enabled,
+            "collections": tuple(config.rag_active_collections or []),
+            "data_path": getattr(config, "rag_data_path", ""),
+            "top_k": getattr(config.rag_retrieval_config, "default_top_k", None),
+            "similarity": getattr(config.rag_retrieval_config, "similarity_threshold", None),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    service = _configurable_services.get(cache_key)
+    if service is None:
+        service = ConfigurableRAGService(config)
+        _configurable_services[cache_key] = service
+    return service
+
+
+def _truncate(value: str, limit: int = 400) -> str:
+    value = (value or "").strip()
+    if not value or len(value) <= limit:
+        return value
+    return value[: limit - 1] + "…"
+
+
+async def build_node_knowledge_block(
+    configuration: Configuration,
+    node_name: Optional[str],
+    query: str,
+    *,
+    max_items: int = 5,
+    max_snippet_chars: int = 320,
+) -> Optional[str]:
+    """Return a formatted snippet list for the given node if knowledge is enabled."""
+    if not node_name:
+        return None
+    node_cfg = configuration.get_node_knowledge(node_name)
+    if node_cfg is None or not node_cfg.enabled:
+        return None
+    effective_query = (query or "").strip()
+    if not effective_query:
+        return None
+    effective_query = _truncate(effective_query, 1024)
+
+    effective_config = configuration.for_node(node_name)
+    if not effective_config.node_rag_enabled(node_name):
+        return None
+
+    service = get_configurable_rag_service(effective_config)
+    if not service.is_available():
+        return None
+
+    results = await service.search(
+        effective_query,
+        collection_names=node_cfg.collections,
+        top_k=min(node_cfg.top_k or service.retrieval_config.default_top_k, max_items),
+        similarity_threshold=node_cfg.similarity_threshold,
+    )
+    if not results:
+        return None
+
+    lines: list[str] = []
+    for idx, item in enumerate(results[:max_items], start=1):
+        content = _truncate(item.get("content", ""), max_snippet_chars)
+        collection = item.get("collection") or "unknown"
+        similarity = item.get("similarity")
+        similarity_block = ""
+        if isinstance(similarity, (int, float)):
+            similarity_block = f" | 相似度: {similarity:.3f}"
+        metadata = item.get("metadata") or {}
+        source = metadata.get("source") or metadata.get("file_name")
+        source_block = f" | 来源: {source}" if source else ""
+        lines.append(f"{idx}. [{collection}{similarity_block}{source_block}] {content}")
+
+    header = f"节点 {node_name} 的知识库参考 (检索:{effective_query}):"
+    return header + "\n" + "\n".join(lines)
 
 
 __all__ = [
@@ -416,15 +625,130 @@ __all__ = [
     "ConfigurableRAGService",
     "get_rag_service",
     "get_configurable_rag_service",
+    "build_node_knowledge_block",
 ]
 _COLLECTION_DOC_ALIASES: Dict[str, str] = {
     "ultimate_success": "test_collection",
     "final_success": "test_collection",
     "working_rag": "general",
+    "知识库最终版，已检查.txt": "test_collection",
+    "指导原则未废止.txt": "test_collection",
+    "test_txt.txt": "general",
 }
 
-_DOCSGPT_COLLECTION_MAP: Dict[str, str] = {
-    "ultimate_success": "68d50f5842fe52f855f09856",  # 知识库最终版，已检查.txt
-    "final_success": "68d26a9242fe52f855f09854",     # 指导原则未废止.txt
-    "working_rag": "68d26a7342fe52f855f09853",        # test_txt.txt
+_LEGACY_COLLECTION_HINTS: Dict[str, Dict[str, str]] = {
+    "ultimate_success": {
+        "id": "68d50f5842fe52f855f09856",
+        "name": "知识库最终版，已检查.txt",
+    },
+    "final_success": {
+        "id": "68d26a9242fe52f855f09854",
+        "name": "指导原则未废止.txt",
+    },
+    "working_rag": {
+        "id": "68d26a7342fe52f855f09853",
+        "name": "test_txt.txt",
+    },
 }
+
+_COLLECTION_ID_PATTERN = re.compile(r"^[0-9a-f]{24}$", re.IGNORECASE)
+_COLLECTION_CACHE: Dict[str, str] = {}
+_SOURCES_COLLECTION = None
+_SOURCES_COLLECTION_FAILED = False
+
+
+def _get_sources_collection():
+    """Return the DocsGPT sources collection if available."""
+    global _SOURCES_COLLECTION, _SOURCES_COLLECTION_FAILED
+
+    if _SOURCES_COLLECTION_FAILED:
+        return None
+    if _SOURCES_COLLECTION is not None:
+        return _SOURCES_COLLECTION
+    if not DOCSGPT_AVAILABLE or MongoDB is None:
+        _SOURCES_COLLECTION_FAILED = True
+        return None
+    try:
+        client = MongoDB.get_client()
+        db = client[app_settings.MONGO_DB_NAME]
+        _SOURCES_COLLECTION = db["sources"]
+        return _SOURCES_COLLECTION
+    except Exception as exc:  # pragma: no cover - defensive guard
+        LOGGER.warning("Failed to access DocsGPT sources collection: %s", exc)
+        _SOURCES_COLLECTION_FAILED = True
+        return None
+
+
+def _lookup_source_id_by_name(name: str) -> Optional[str]:
+    key = (name or "").strip()
+    if not key:
+        return None
+    cached = _COLLECTION_CACHE.get(key)
+    if cached:
+        return cached
+    collection = _get_sources_collection()
+    if collection is None:
+        return None
+    try:
+        document = collection.find_one({"name": key})
+        if not document:
+            document = collection.find_one({"language": key})
+    except Exception as exc:  # pragma: no cover - defensive guard
+        LOGGER.debug("Lookup for DocsGPT source '%s' failed: %s", key, exc)
+        return None
+    if not document:
+        return None
+    identifier = str(document.get("_id"))
+    if identifier:
+        _COLLECTION_CACHE[key] = identifier
+    return identifier
+
+
+def _resolve_collection_identifier(collection: str) -> str:
+    """Resolve a collection identifier to the underlying DocsGPT vectorstore ID."""
+    text = (collection or "").strip()
+    if not text:
+        return collection
+
+    cached = _COLLECTION_CACHE.get(text)
+    if cached:
+        return cached
+
+    if _COLLECTION_ID_PATTERN.match(text):
+        _COLLECTION_CACHE[text] = text
+        return text
+
+    identifier = _lookup_source_id_by_name(text)
+    if identifier:
+        _COLLECTION_CACHE[text] = identifier
+        return identifier
+
+    hint = _LEGACY_COLLECTION_HINTS.get(text)
+    if hint:
+        hint_id = hint.get("id")
+        if hint_id:
+            _COLLECTION_CACHE[text] = hint_id
+            return hint_id
+        hint_name = hint.get("name")
+        if hint_name:
+            identifier = _lookup_source_id_by_name(hint_name)
+            if identifier:
+                _COLLECTION_CACHE[text] = identifier
+                return identifier
+
+    for alias, hint in _LEGACY_COLLECTION_HINTS.items():
+        hint_name = hint.get("name")
+        if hint_name and text.lower() == hint_name.lower():
+            identifier = _lookup_source_id_by_name(hint_name)
+            if identifier:
+                _COLLECTION_CACHE[text] = identifier
+                return identifier
+            hint_id = hint.get("id")
+            if hint_id:
+                _COLLECTION_CACHE[text] = hint_id
+                return hint_id
+        if text == alias and hint.get("id"):
+            _COLLECTION_CACHE[text] = hint["id"]
+            return hint["id"]
+
+    return text

@@ -4,7 +4,7 @@ from tavily import TavilyClient
 
 def main() -> None:
     # Prefer environment variable to avoid hardcoding credentials
-    api_key = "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"
+    api_key = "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"
     if not api_key:
         raise RuntimeError("缺少 TAVILY_API_KEY，请先设置后再运行。")
 

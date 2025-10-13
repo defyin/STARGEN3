@@ -188,6 +188,14 @@ class Settings(BaseSettings):
     # 加密配置
     ENCRYPTION_SECRET_KEY: str = "default-docsgpt-encryption-key"  # 数据加密密钥
 
+    # Internal service credentials (used by background workers)
+    INTERNAL_SERVICE_USERNAME: Optional[str] = os.getenv(
+        "INTERNAL_SERVICE_USERNAME"
+    )
+    INTERNAL_SERVICE_PASSWORD: Optional[str] = os.getenv(
+        "INTERNAL_SERVICE_PASSWORD"
+    )
+
 
 # 配置实例化
 path = Path(__file__).parent.parent.absolute()  # 获取应用根目录路径

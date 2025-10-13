@@ -44,6 +44,7 @@ from open_deep_research.utils import (
     log_event,
 )
 from open_deep_research.rag_tool import RAGRetrievalError
+from open_deep_research.rag_service import build_node_knowledge_block
 from tool_extra import create_forward_semantic_tool
 
 # Initialize a configurable model that we will use throughout the agent
@@ -70,6 +71,23 @@ RETRIABLE_ERROR_HINTS = (
 MAX_MODEL_ATTEMPTS = 2
 MAX_OUTLINE_ATTEMPTS = 3
 MAX_SECTION_ATTEMPTS = 3
+
+
+def _latest_human_text(messages: Sequence) -> str:
+    """Extract the most recent human-authored text content."""
+    for message in reversed(messages or []):
+        if isinstance(message, HumanMessage):
+            content = getattr(message, "content", "")
+            if isinstance(content, str):
+                return content
+            if isinstance(content, list):
+                parts: list[str] = []
+                for item in content:
+                    parts.append(item.get("text", "") if isinstance(item, dict) else str(item))
+                combined = "".join(parts)
+                if combined:
+                    return combined
+    return ""
 
 
 class OutlineGenerationError(RuntimeError):
@@ -968,7 +986,8 @@ async def clarify_with_user(state: AgentState, config: RunnableConfig) -> Comman
 
 
 async def write_research_brief(state: AgentState, config: RunnableConfig)-> Command[Literal["research_supervisor"]]:
-    configurable = Configuration.from_runnable_config(config)
+    base_config = Configuration.from_runnable_config(config)
+    configurable = base_config.for_node("write_research_brief")
     research_model_config = get_model_config_for_init_chat_model(
         configurable.research_model,
         configurable.research_model_max_tokens,
@@ -977,36 +996,72 @@ async def write_research_brief(state: AgentState, config: RunnableConfig)-> Comm
     )
     research_model = configurable_model.with_structured_output(ResearchQuestion).with_retry(stop_after_attempt=configurable.max_structured_output_retries).with_config(research_model_config)
     transform_prompt = get_prompt("transform_messages_into_research_topic_prompt", configurable)
+    formatted_prompt = transform_prompt.format(
+        messages=get_buffer_string(state.get("messages", [])),
+        date=get_today_str(),
+    )
+
+    recent_human = _latest_human_text(state.get("messages", []))
+    knowledge_query = recent_human or get_buffer_string(state.get("messages", []))
+    knowledge_block = await build_node_knowledge_block(
+        base_config,
+        "write_research_brief",
+        _truncate_text(knowledge_query, 800),
+    )
+    if knowledge_block:
+        formatted_prompt = (
+            f"{formatted_prompt}\n\n# 节点知识库参考\n{knowledge_block}"
+        )
+        log_event(
+            configurable,
+            f"✅ write_research_brief 注入知识库上下文，长度 {len(knowledge_block)}",
+        )
+
     response = await research_model.ainvoke([
         HumanMessage(
-            content=transform_prompt.format(
-                messages=get_buffer_string(state.get("messages", [])),
-                date=get_today_str(),
-            )
+            content=formatted_prompt
         )
     ])
+    supervisor_messages: List = [
+        SystemMessage(
+            content=get_prompt("lead_researcher_prompt", configurable).format(
+                date=get_today_str(),
+                max_concurrent_research_units=configurable.max_concurrent_research_units,
+            )
+        ),
+        HumanMessage(content=response.research_brief),
+    ]
+
+    supervisor_config = base_config.for_node("supervisor")
+    supervisor_kb = await build_node_knowledge_block(
+        base_config,
+        "supervisor",
+        _truncate_text(response.research_brief, 800),
+    )
+    if supervisor_kb:
+        supervisor_messages.append(
+            SystemMessage(
+                content=f"以下知识库摘录可辅助规划：\n{supervisor_kb}"
+            )
+        )
+        log_event(
+            supervisor_config,
+            f"✅ supervisor 注入知识库上下文，长度 {len(supervisor_kb)}",
+        )
     return Command(
         goto="research_supervisor", 
         update={
             "research_brief": response.research_brief,
             "supervisor_messages": {
                 "type": "override",
-                "value": [
-                    SystemMessage(
-                        content=get_prompt("lead_researcher_prompt", configurable).format(
-                            date=get_today_str(),
-                            max_concurrent_research_units=configurable.max_concurrent_research_units,
-                        )
-                    ),
-                    HumanMessage(content=response.research_brief)
-                ]
+                "value": supervisor_messages,
             }
         }
     )
 
 
 async def supervisor(state: SupervisorState, config: RunnableConfig) -> Command[Literal["supervisor_tools"]]:
-    configurable = Configuration.from_runnable_config(config)
+    configurable = Configuration.from_runnable_config(config).for_node("supervisor")
     research_model_config = get_model_config_for_init_chat_model(
         configurable.research_model,
         configurable.research_model_max_tokens,
@@ -1145,9 +1200,9 @@ supervisor_subgraph = supervisor_builder.compile()
 
 
 async def researcher(state: ResearcherState, config: RunnableConfig) -> Command[Literal["researcher_tools"]]:
-    configurable = Configuration.from_runnable_config(config)
+    configurable = Configuration.from_runnable_config(config).for_node("researcher")
     researcher_messages = state.get("researcher_messages", [])
-    tools = await get_all_tools(config)
+    tools = await get_all_tools(config, node_name="researcher")
     if len(tools) == 0:
         raise ValueError("No tools found to conduct research: Please configure either your search API or add MCP tools to your configuration.")
     research_model_config = get_model_config_for_init_chat_model(
@@ -1181,7 +1236,7 @@ async def execute_tool_safely(tool, args, config):
 
 
 async def researcher_tools(state: ResearcherState, config: RunnableConfig) -> Command[Literal["researcher", "compress_research"]]:
-    configurable = Configuration.from_runnable_config(config)
+    configurable = Configuration.from_runnable_config(config).for_node("researcher")
     researcher_messages = state.get("researcher_messages", [])
     most_recent_message = researcher_messages[-1]
     # Early Exit Criteria: No tool calls (or native web search calls)were made by the researcher
@@ -1190,7 +1245,7 @@ async def researcher_tools(state: ResearcherState, config: RunnableConfig) -> Co
             goto="compress_research",
         )
     # Otherwise, execute tools and gather results.
-    tools = await get_all_tools(config)
+    tools = await get_all_tools(config, node_name="researcher")
     tools_by_name = {tool.name if hasattr(tool, "name") else tool.get("name", "web_search"):tool for tool in tools}
     tool_calls = most_recent_message.tool_calls
     log_event(configurable, f"🛠️ Researcher executing {len(tool_calls)} tool call(s)")

@@ -26,6 +26,7 @@ for candidate in (DEEP_RESEARCH_ROOT, SRC_DIR, REPO_ROOT, DOCSGPT_ROOT):
     if candidate.exists() and str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
+from langchain_core.messages import HumanMessage
 from open_deep_research.configuration import Configuration
 from open_deep_research.instances import InstanceRegistry
 from open_deep_research.session_runner import (
@@ -34,9 +35,56 @@ from open_deep_research.session_runner import (
     load_environment,
     run_research_session,
 )
+from open_deep_research.rag_service import build_node_knowledge_block
 
 DEFAULT_INSTANCE_ID = "gemini_forward_rag_complete"
 DEFAULT_TOPIC = "人工智能在教育领域的应用现状与发展前景"
+
+
+class _MockGraph:
+    """Offline mock graph for quick smoke testing."""
+
+    async def ainvoke(self, state, config):
+        configuration = Configuration.from_runnable_config(config)
+        messages = state.get("messages", [])
+        query_text = ""
+        if messages:
+            last_message = messages[-1]
+            if isinstance(last_message, HumanMessage):
+                query_text = str(last_message.content)
+        if not query_text and messages:
+            query_text = str(messages[0])
+
+        briefing_kb = await build_node_knowledge_block(
+            configuration, "write_research_brief", query_text
+        )
+        supervisor_kb = await build_node_knowledge_block(
+            configuration, "supervisor", query_text
+        )
+        final_kb = await build_node_knowledge_block(
+            configuration, "final_report_generation", query_text
+        )
+
+        sections: list[str] = []
+        if briefing_kb:
+            sections.append("## 简报阶段参考\n" + briefing_kb)
+        if supervisor_kb:
+            sections.append("## 规划阶段参考\n" + supervisor_kb)
+        if final_kb:
+            sections.append("## 写作阶段参考\n" + final_kb)
+
+        final_report = (
+            "# 模拟研究报告\n\n"
+            f"原始问题：{query_text or '（未提供）'}\n\n"
+            + ("\n\n".join(sections) if sections else "当前无可用知识库摘录。")
+        )
+
+        return {
+            "final_report": final_report,
+            "messages": messages,
+            "notes": sections,
+            "raw_notes": sections,
+        }
 
 
 def _print_configuration(config: Configuration, instance_id: str, source_path: Optional[Path]) -> None:
@@ -171,6 +219,11 @@ def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="列出可用实例后退出，可配合 --instances-root 使用",
     )
+    parser.add_argument(
+        "--mock-run",
+        action="store_true",
+        help="使用模拟图执行以避免真实LLM调用，主要用于离线测试。",
+    )
     return parser.parse_args(argv)
 
 
@@ -229,13 +282,24 @@ async def main(argv: Optional[Sequence[str]] = None) -> None:
     output_path = args.output or _resolve_output_path(metadata if isinstance(metadata, dict) else {})
 
     try:
-        result = await run_research_session(
-            effective_id,
-            topic,
-            clarification_callback=clarification_callback,
-            clarification_responses=clarification_responses,
-            output_path=output_path,
-        )
+        if args.mock_run:
+            result = await run_research_session(
+                effective_id,
+                topic,
+                clarification_callback=clarification_callback,
+                clarification_responses=clarification_responses,
+                output_path=output_path,
+                overrides={"enable_instance_logging": True},
+                graph=_MockGraph(),
+            )
+        else:
+            result = await run_research_session(
+                effective_id,
+                topic,
+                clarification_callback=clarification_callback,
+                clarification_responses=clarification_responses,
+                output_path=output_path,
+            )
     except ClarificationMissingError as exc:
         print(f"⚠️ 运行中断：{exc}")
         return

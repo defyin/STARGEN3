@@ -1,0 +1,118 @@
+id: gemini_forward_rag_analysis
+display_name: 完整研究框架 - 分析版
+description: 与完整研究框架一致的配置，用于分析流程测试。
+tags:
+  - gemini
+  - proxy
+  - rag
+  - analysis
+prompt:
+  system: ""
+  sections: []
+  ensure_clarification: true
+config:
+  runtime:
+    allow_clarification: true
+    enable_instance_logging: true
+    max_structured_output_retries: 4
+    max_concurrent_research_units: 5
+    max_researcher_iterations: 5
+    max_react_tool_calls: 10
+    min_research_notes_chars: 2000
+    min_note_entries: 5
+    max_sparse_research_retries: 2
+  models:
+    summarization:
+      model: openai:gemini-2.5-flash
+      max_tokens: 20000
+    research:
+      model: openai:gemini-2.5-flash
+      max_tokens: 20000
+    compression:
+      model: openai:gemini-2.5-flash
+      max_tokens: 30000
+    final_report:
+      model: openai:gemini-2.5-flash
+      max_tokens: 30000
+  search:
+    api: tavily
+  rag:
+    enabled: true
+    data_path: ./data
+    embedding_provider: openai
+    embedding_model: text-embedding-3-large
+    embedding_api_base: ${OPENAI_API_BASE:https://xiaoai.plus/v1}
+    embedding_dimensions: 3072
+    active_collections:
+      - 知识库最终版，已检查.txt
+      - 指导原则未废止.txt
+      - test_txt.txt
+    retrieval:
+      default_top_k: 8
+      similarity_threshold: 0.5
+      max_content_length: 3500
+      include_metadata: true
+      use_hybrid: true
+      hybrid_bm25_expansion: 2
+      enable_reranker: true
+      reranker_endpoint: ${BGE_RERANKER_ENDPOINT:http://localhost:9000/rerank}
+      reranker_timeout: ${BGE_RERANKER_TIMEOUT:2.0}
+      reranker_max_candidates: 40
+    nodes:
+      clarify_with_user:
+        enabled: false
+      write_research_brief:
+        enabled: true
+        collections:
+          - 知识库最终版，已检查.txt
+        top_k: 3
+        similarity_threshold: 0.45
+      supervisor:
+        enabled: true
+        collections:
+          - 知识库最终版，已检查.txt
+          - 指导原则未废止.txt
+        top_k: 4
+        similarity_threshold: 0.4
+      researcher:
+        enabled: true
+        collections:
+          - 知识库最终版，已检查.txt
+          - 指导原则未废止.txt
+          - test_txt.txt
+        top_k: 8
+        similarity_threshold: 0.35
+      final_report_generation:
+        enabled: true
+        collections:
+          - 指导原则未废止.txt
+          - test_txt.txt
+        top_k: 6
+        similarity_threshold: 0.42
+  tools:
+    forward_semantic:
+      enabled: true
+      base_url: ${FORWARD_SEMANTIC_API_BASE:https://lifuai.com/api/v1}
+      api_key: env:FORWARD_SEMANTIC_API_KEY
+      max_results: 300
+      rate_limit_seconds: 3.0
+      fields: title,authors,year,abstract,citationCount,venue,openAccessPdf
+      recommendations_enabled: true
+      recommendation_limit: 20
+      endpoint_path: /forward_semantic/search
+      http_method: GET
+    pubmed:
+      enabled: true
+    arxiv:
+      enabled: true
+    semantic_scholar:
+      enabled: false
+  pipeline:
+    enable_academic_researcher: true
+    academic_max_queries: 2
+    academic_pipeline_max_runs: 2
+    academic_batch_size: 40
+  extra:
+    output_filename: complete_research_framework_result.md
+    summary:
+      - RAG集合: 知识库最终版，已检查.txt, 指导原则未废止.txt, test_txt.txt
