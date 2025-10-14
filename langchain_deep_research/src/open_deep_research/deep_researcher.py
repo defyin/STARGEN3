@@ -301,9 +301,14 @@ async def run_academic_pipeline(
                     primary_url = open_access.get("url")
             authors = []
             for author in paper.get("authors", []) or []:
-                name = author.get("name")
-                if name:
-                    authors.append(name)
+                if isinstance(author, dict):
+                    name = author.get("name")
+                    if name:
+                        authors.append(name)
+                elif isinstance(author, str):
+                    author_name = author.strip()
+                    if author_name:
+                        authors.append(author_name)
             all_papers.append(
                 {
                     "uid": uid,

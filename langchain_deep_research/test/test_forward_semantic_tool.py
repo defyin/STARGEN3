@@ -55,9 +55,8 @@ async def test_forward_semantic_tool_path_and_method_fallback(monkeypatch):
     results = await tool.search(query="test query", year="2023-", max_results=3)
 
     assert len(results) == 1
-    assert calls[0][0] == "GET"
-    assert calls[1][0] == "POST"
-    assert calls[0][1].endswith("/custom/search")
+    assert calls[0] == ("GET", "https://example.com/api/v1/custom/search")
+    assert calls[1] == ("GET", "https://example.com/api/v1/graph/v1/paper/search")
 
 
 def test_forward_semantic_tool_parses_year():
@@ -67,8 +66,28 @@ def test_forward_semantic_tool_parses_year():
     assert tool._parse_year("invalid") is None
 
 
-def test_candidate_paths_include_defaults():
+def test_candidate_requests_include_fallback():
     tool = ForwardSemanticTool(_make_config(forward_semantic_endpoint_path="/preferred"))
-    paths = tool._candidate_paths()
-    assert paths[0] == "/preferred"
-    assert "/academic/search" in paths
+    requests = tool._candidate_requests()
+    assert requests[0] == ("GET", "/preferred")
+    assert requests[1] == ("GET", "/graph/v1/paper/search")
+
+
+@pytest.mark.asyncio
+async def test_forward_semantic_tool_coerces_non_numeric_limit(monkeypatch):
+    config = _make_config()
+    tool = ForwardSemanticTool(config)
+
+    recorded_limit = {}
+
+    async def fake_dispatch(self, client, method, endpoint, payload, headers):
+        recorded_limit["value"] = payload.get("limit")
+        request = httpx.Request(method, endpoint)
+        return httpx.Response(200, json={"data": []}, request=request)
+
+    monkeypatch.setattr(ForwardSemanticTool, "_dispatch_request", fake_dispatch, raising=False)
+
+    results = await tool.search(query="test query", max_results="2023-")
+
+    assert results == []
+    assert recorded_limit["value"] == tool._max_results

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Iterable, Optional, Tuple, Sequence
+import re
+from typing import Any, Iterable, Optional, Tuple
 
 import httpx
 from httpx import HTTPError, HTTPStatusError
@@ -42,11 +43,27 @@ class ForwardSemanticTool(BaseTool):
         object.__setattr__(self, "_config", config)
         object.__setattr__(self, "_base_url", (config.forward_semantic_base_url if config else "").rstrip("/"))
         object.__setattr__(self, "_api_key", (config.forward_semantic_api_key if config else None) or "")
-        object.__setattr__(self, "_max_results", max(1, int(config.forward_semantic_max_results)) if config else 50)
-        object.__setattr__(self, "_rate_limit", max(0.0, float(config.forward_semantic_rate_limit_seconds)) if config else 0.0)
+        max_results = self._coerce_positive_int(
+            getattr(config, "forward_semantic_max_results", None) if config else None,
+            fallback=50,
+        )
+        object.__setattr__(self, "_max_results", max_results)
+        try:
+            rate_limit = float(getattr(config, "forward_semantic_rate_limit_seconds", 0.0))
+        except (TypeError, ValueError):
+            _LOGGER.debug(
+                "Invalid forward semantic rate limit '%s'; defaulting to 0.0",
+                getattr(config, "forward_semantic_rate_limit_seconds", None),
+            )
+            rate_limit = 0.0
+        object.__setattr__(self, "_rate_limit", max(0.0, rate_limit))
         object.__setattr__(self, "_fields", (config.forward_semantic_fields if config else None) or "title,authors,year,abstract,citationCount,venue,openAccessPdf")
         object.__setattr__(self, "_recommendations_enabled", bool(config.forward_semantic_recommendations_enabled) if config else False)
-        object.__setattr__(self, "_recommendation_limit", max(1, int(config.forward_semantic_recommendation_limit)) if config else 10)
+        recommendation_limit = self._coerce_positive_int(
+            getattr(config, "forward_semantic_recommendation_limit", None) if config else None,
+            fallback=10,
+        )
+        object.__setattr__(self, "_recommendation_limit", recommendation_limit)
         endpoint = (config.forward_semantic_endpoint_path or "") if config else ""
         endpoint = endpoint.strip()
         if endpoint and not endpoint.startswith("/"):
@@ -115,63 +132,56 @@ class ForwardSemanticTool(BaseTool):
             payload["include_recommendations"] = True
             payload["recommendation_limit"] = self._recommendation_limit
 
-        headers = {
+        base_headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Accept": "application/json",
         }
-        if self._http_method == "POST":
-            headers["Content-Type"] = "application/json"
 
-        last_error: Optional[str] = None
-
-        candidate_paths = self._candidate_paths()
-
-        methods = self._http_methods_to_try()
+        attempts = self._candidate_requests()
+        attempt_errors: list[str] = []
 
         async with httpx.AsyncClient(timeout=30.0) as client:
-            for suffix in candidate_paths:
+            for method, suffix in attempts:
                 endpoint = f"{self._base_url}{suffix}"
-                for method in methods:
-                    attempt = 0
-                    while attempt < 3:
-                        attempt += 1
-                        try:
-                            response = await self._dispatch_request(
-                                client,
-                                method,
-                                endpoint,
-                                payload,
-                                headers,
-                            )
-                            response.raise_for_status()
-                        except HTTPStatusError as exc:  # pragma: no cover - network failure path
-                            status = exc.response.status_code
-                            text = exc.response.text[:200]
-                            last_error = f"{status}: {text}"
-                            if status == 429 and attempt < 3:
-                                await asyncio.sleep(max(self._rate_limit, 1.0))
-                                continue
-                            if status in {404, 405}:
-                                break
-                            raise RuntimeError(
-                                f"Forward Semantic API rejected request with status {status}: {exc.response.text}"
-                            ) from exc
-                        except HTTPError as exc:  # pragma: no cover - network failure path
-                            last_error = str(exc)
+                headers = dict(base_headers)
+                if method == "POST":
+                    headers["Content-Type"] = "application/json"
+                retries = 2
+                current_attempt = 0
+                while current_attempt < retries:
+                    current_attempt += 1
+                    try:
+                        response = await self._dispatch_request(
+                            client,
+                            method,
+                            endpoint,
+                            payload,
+                            headers,
+                        )
+                        response.raise_for_status()
+                    except HTTPStatusError as exc:  # pragma: no cover - network failure path
+                        status = exc.response.status_code
+                        text = exc.response.text[:200]
+                        attempt_errors.append(f"{method} {suffix} -> {status}: {text}")
+                        if status == 429 and current_attempt < retries:
+                            await asyncio.sleep(max(self._rate_limit, 1.0))
+                            continue
+                        if status in {404, 405}:
                             break
-                        else:
-                            data = response.json()
-                            items = self._extract_items(data)
-                            return [self._normalize_item(item) for item in items]
-                    if last_error and "429" in last_error:
-                        break  # do not try alternate methods if rate limited
+                        raise RuntimeError(
+                            f"Forward Semantic API rejected request with status {status}: {exc.response.text}"
+                        ) from exc
+                    except HTTPError as exc:  # pragma: no cover - network failure path
+                        attempt_errors.append(f"{method} {suffix} -> {exc}")
+                        break
+                    else:
+                        data = response.json()
+                        items = self._extract_items(data)
+                        return [self._normalize_item(item) for item in items]
 
-        if last_error:
+        if attempt_errors:
             raise RuntimeError(
-                "Forward Semantic API endpoint could not be resolved. "
-                "Tried paths: "
-                + ", ".join(candidate_paths)
-                + f". Last error: {last_error}"
+                "Forward Semantic API request failed. Attempts: " + " | ".join(attempt_errors)
             )
         raise RuntimeError("Forward Semantic API endpoint could not be resolved.")
 
@@ -179,9 +189,8 @@ class ForwardSemanticTool(BaseTool):
     # Helpers
     # ------------------------------------------------------------------
     def _clamp_results(self, requested: Optional[int]) -> int:
-        if requested is None:
-            requested = self._max_results
-        return max(1, min(int(requested), self._max_results))
+        parsed = self._coerce_positive_int(requested, self._max_results)
+        return max(1, min(parsed, self._max_results))
 
     def _parse_year(self, value: Any) -> Optional[int]:
         if value is None:
@@ -234,24 +243,24 @@ class ForwardSemanticTool(BaseTool):
             return [item for item in data if isinstance(item, dict)]
         return []
 
-    def _candidate_paths(self) -> Tuple[str, ...]:
-        defaults = (
-            "/forward/semantic/search",
-            "/forward_semantic/search",
-            "/semantic/search",
-            "/academic/search",
-        )
-        if self._endpoint_path:
-            if self._endpoint_path in defaults:
-                return defaults
-            return (self._endpoint_path,) + defaults
-        return defaults
+    def _candidate_requests(self) -> Tuple[Tuple[str, str], ...]:
+        """Determine no more than two request combinations to try."""
 
-    def _http_methods_to_try(self) -> Sequence[str]:
-        base_method = self._http_method if self._http_method in {"GET", "POST"} else "POST"
-        if base_method == "GET":
-            return ("GET", "POST")
-        return ("POST", "GET")
+        primary_method = self._http_method if self._http_method in {"GET", "POST"} else "POST"
+        primary_path = self._endpoint_path or "/graph/v1/paper/search"
+
+        requests: list[Tuple[str, str]] = [(primary_method, primary_path)]
+
+        fallback_path = "/graph/v1/paper/search"
+        if fallback_path == primary_path:
+            fallback_method = "POST" if primary_method == "GET" else "GET"
+        else:
+            fallback_method = "GET"
+
+        if (fallback_method, fallback_path) not in requests:
+            requests.append((fallback_method, fallback_path))
+
+        return tuple(requests[:2])
 
     def _normalize_item(self, item: dict[str, Any]) -> dict[str, Any]:
         authors = self._ensure_authors(item.get("authors"))
@@ -278,6 +287,34 @@ class ForwardSemanticTool(BaseTool):
         # Preserve raw payload for downstream consumers that expect vendor-specific fields
         normalized["_raw"] = item
         return normalized
+
+    @staticmethod
+    def _coerce_positive_int(value: Any, fallback: int) -> int:
+        if value is None:
+            return fallback
+        candidate: Optional[int] = None
+        if isinstance(value, bool):
+            candidate = int(value)
+        elif isinstance(value, (int, float)):
+            candidate = int(value)
+        else:
+            text = str(value).strip()
+            if text:
+                match = re.match(r"(\d+)", text)
+                if match:
+                    candidate = int(match.group(1))
+                else:
+                    try:
+                        candidate = int(text)
+                    except (TypeError, ValueError):
+                        candidate = None
+        if candidate is None:
+            _LOGGER.debug("Unable to parse integer from value '%s'; using fallback %s", value, fallback)
+            return fallback
+        if candidate <= 0:
+            _LOGGER.debug("Received non-positive integer '%s'; using fallback %s", candidate, fallback)
+            return fallback
+        return candidate
 
     def _ensure_authors(self, raw: Any) -> list[str]:
         if isinstance(raw, list):
