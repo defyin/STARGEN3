@@ -50,6 +50,8 @@ class InstanceConfigSpec(BaseModel):
     rag: Dict[str, Any] = Field(default_factory=dict)
     tools: Dict[str, Any] = Field(default_factory=dict)
     pipeline: Dict[str, Any] = Field(default_factory=dict)
+    final_report: Dict[str, Any] = Field(default_factory=dict)
+    custom_outline: Dict[str, Any] = Field(default_factory=dict)
     prompts: Dict[str, Any] = Field(default_factory=dict)
     debug: Dict[str, Any] = Field(default_factory=dict)
     extra: Dict[str, Any] = Field(default_factory=dict)
@@ -259,6 +261,12 @@ def _extract_overrides_and_metadata(spec: InstanceSpec) -> tuple[Dict[str, Any],
     if cfg.pipeline:
         overrides.update(_extract_pipeline_settings(cfg.pipeline))
 
+    if cfg.final_report:
+        overrides.update(_extract_final_report_settings(cfg.final_report))
+
+    if cfg.custom_outline:
+        overrides.update(_extract_custom_outline_settings(cfg.custom_outline))
+
     if cfg.prompts:
         overrides["prompt_overrides"] = cfg.prompts
 
@@ -446,6 +454,22 @@ def _extract_pipeline_settings(pipeline_block: Mapping[str, Any]) -> Dict[str, A
         if key in pipeline_block:
             overrides[key] = pipeline_block[key]
     return overrides
+
+
+def _extract_final_report_settings(final_block: Mapping[str, Any]) -> Dict[str, Any]:
+    overrides: Dict[str, Any] = {}
+    if "mode" in final_block:
+        overrides["final_report_mode"] = final_block["mode"]
+    sections = final_block.get("sections")
+    if isinstance(sections, list):
+        overrides["final_report_sections"] = sections
+    return overrides
+
+
+def _extract_custom_outline_settings(custom_block: Mapping[str, Any]) -> Dict[str, Any]:
+    if not isinstance(custom_block, Mapping):
+        return {}
+    return {"custom_outline": dict(custom_block)}
 
 
 _registry = InstanceRegistry()

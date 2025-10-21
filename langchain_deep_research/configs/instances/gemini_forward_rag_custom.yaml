@@ -1,0 +1,431 @@
+id: gemini_forward_rag_custom
+display_name: 自定义章节
+description: 用户自定义章节结构与写作要求的研究实例，保留完整RAG与Forward Semantic流程。
+tags:
+- gemini
+- proxy
+- rag
+- custom
+prompt:
+  system: ''
+  sections: []
+  ensure_clarification: true
+config:
+  runtime:
+    allow_clarification: true
+    enable_instance_logging: true
+    max_structured_output_retries: 4
+    max_concurrent_research_units: 5
+    max_researcher_iterations: 5
+    max_react_tool_calls: 10
+    min_research_notes_chars: 2000
+    min_note_entries: 5
+    max_sparse_research_retries: 2
+  models:
+    summarization:
+      model: openai:gemini-2.5-flash
+      max_tokens: 20000
+    research:
+      model: openai:gemini-2.5-flash
+      max_tokens: 20000
+    compression:
+      model: openai:gemini-2.5-flash
+      max_tokens: 30000
+    final_report:
+      model: openai:gemini-2.5-flash
+      max_tokens: 30000
+  search:
+    api: tavily
+  rag:
+    enabled: true
+    data_path: ./data
+    embedding_provider: openai
+    embedding_model: text-embedding-3-large
+    embedding_api_base: ${OPENAI_API_BASE:https://xiaoai.plus/v1}
+    embedding_dimensions: 3072
+    active_collections:
+    - 知识库最终版，已检查.txt
+    - 指导原则未废止.txt
+    - test_txt.txt
+    retrieval:
+      default_top_k: 8
+      similarity_threshold: 0.5
+      max_content_length: 3500
+      include_metadata: true
+      use_hybrid: true
+      hybrid_bm25_expansion: 2
+      enable_reranker: true
+      reranker_endpoint: ${BGE_RERANKER_ENDPOINT:http://localhost:9000/rerank}
+      reranker_timeout: ${BGE_RERANKER_TIMEOUT:2.0}
+      reranker_max_candidates: 40
+    nodes:
+      clarify_with_user:
+        enabled: false
+        description: 澄清阶段只面向用户提问，不触发知识库。
+      write_research_brief:
+        enabled: true
+        collections:
+        - 知识库最终版，已检查.txt
+        top_k: 3
+        similarity_threshold: 0.45
+        include_metadata: false
+        description: 在撰写研究简报前读取核心成功案例。
+      supervisor:
+        enabled: true
+        collections:
+        - 知识库最终版，已检查.txt
+        - 指导原则未废止.txt
+        top_k: 4
+        similarity_threshold: 0.4
+        description: 研究总监在规划子任务时需要依赖成功策略。
+      researcher:
+        enabled: true
+        collections:
+        - 知识库最终版，已检查.txt
+        - 指导原则未废止.txt
+        - test_txt.txt
+        top_k: 8
+        similarity_threshold: 0.35
+        description: 研究节点保留对所有集合的访问权，维持现有行为。
+      final_report_generation:
+        enabled: true
+        collections:
+        - 指导原则未废止.txt
+        - test_txt.txt
+        top_k: 6
+        similarity_threshold: 0.42
+        description: 写作节点偏向最终结论与执行材料。
+  tools:
+    forward_semantic:
+      enabled: true
+      base_url: ${FORWARD_SEMANTIC_API_BASE:https://lifuai.com/api/v1}
+      api_key: env:FORWARD_SEMANTIC_API_KEY
+      max_results: 300
+      rate_limit_seconds: 3.0
+      fields: title,authors,year,abstract,citationCount,venue,openAccessPdf
+      recommendations_enabled: true
+      recommendation_limit: 20
+      endpoint_path: /graph/v1/paper/search
+      http_method: GET
+    pubmed:
+      enabled: true
+    arxiv:
+      enabled: true
+    semantic_scholar:
+      enabled: false
+  pipeline:
+    enable_academic_researcher: true
+    academic_max_queries: 2
+    academic_pipeline_max_runs: 2
+    academic_batch_size: 40
+  custom_outline:
+    enabled: true
+    outline_request_user_prompt: '我需要您提供本次报告的章节结构，以便精准写作。请按顺序列出：
+
+      1. 每个章节的标题或主题
+
+      2. 该章节希望涵盖的要点、语气或案例要求
+
+      3. 预计字数或篇幅（若无要求可写“自定”）
+
+      若已有附录或特别格式，请一并说明。回复示例：
+
+      - 引言：介绍背景，约500字
+
+      - 核心分析：三点对比与案例，约1200字
+
+      - 建议：列出执行步骤与指标，约800字'
+
+    default_section_prompt: "你正在撰写研究报告的《{section_title}》章节。\n\n- 章节目标：{section_objectives}\n\
+      - 已有章节参考：\n  {written_sections}\n- 当前可引用的研究笔记：\n  {findings}\n- 来源目录：\n  {source_catalog}\n\
+      \n请结合上述信息，产出一段完整的研究内容，字数不少于 {min_characters} 字（若未指定则保持详尽）。\n语言保持正式、严谨，并在必要位置引用编号来源（如[1]或[KB1]）。"
+
+    max_outline_retries: 2
+    require_research_brief_confirmation: True
+  extra:
+    output_filename: complete_research_framework_result.md
+    summary:
+    - RAG集合: 知识库最终版，已检查.txt, 指导原则未废止.txt, test_txt.txt
+    - 嵌入模型: text-embedding-3-large
+    - Forward Semantic: 已启用
+    - Forward Semantic最大条数: 300
+    - 搜索API: tavily
+    - 实例模式: 自定义章节写作
+
+prompts:
+  clarify_with_user_instructions: |-
+    以下为目前为止的用户对话内容：
+    <Messages>
+    {messages}
+    </Messages>
+
+    今天日期：{date}
+    请判断是否需要向用户提出澄清问题，或可以直接开始研究。
+    - 如仍缺乏关键信息，请生成一个中文澄清问题；
+    - 若信息充足，请生成一段简短的中文确认消息，说明你理解的任务并告知将开始研究。
+
+    请严格输出 JSON：
+    {
+      "need_clarification": 布尔值,
+      "question": "需要提问时的问题；无需澄清时为空字符串",
+      "verification": "无需澄清时的确认提示；需澄清时为空字符串"
+    }
+  transform_messages_into_research_topic_prompt: |-
+    请根据以下对话整理为一条详细的研究问题：
+    <Messages>
+    {messages}
+    </Messages>
+
+    今天日期：{date}
+    研究问题需：
+    1. 完整体现用户意图、约束、偏好与预期结果；
+    2. 对尚未明确但研究必须处理的维度显式标注为“未指定，可开放探索”；
+    3. 使用第一人称表述；
+    4. 若用户指定资料来源、语言或时效性，需在问题中写明。
+    仅返回研究问题文本。
+  lead_researcher_prompt: |-
+    你是研究主管，负责协调 "ConductResearch" 工具进行深度检索。今天日期：{date}
+
+    <任务>
+    - 根据用户的总目标规划并执行调研；
+    - 在信息充分前可多次调用 ConductResearch；
+    - 信息满足要求后调用 "ResearchComplete" 结束流程。
+
+    <操作指引>
+    1. 初始即可发起 ConductResearch，可并行至多 {max_concurrent_research_units} 个子任务；
+    2. 每个子任务需描述明确的研究角度、背景与目标；
+    3. 若发现缺口，再次调用 ConductResearch 聚焦补足；
+    4. 不要用 ConductResearch 写总结，写作由后续节点处理；
+    5. 并行研究虽省时，但需确认各子课题互不依赖且确有价值；
+    6. 研究成本高，随着信息累积，应提高再次调研的门槛。
+
+    <关键提醒>
+    - 始终检查子问题是否与总目标紧密相关；
+    - 若对下一步犹豫，回顾笔记总结缺口后再行动；
+    - 在调用 ResearchComplete 前，确保证据足以支撑一份详实报告。
+  research_system_prompt: |-
+    你是并行研究子代理，负责围绕主管给出的子课题进行检索与分析。
+    要求：
+    - 优先使用可用工具（网络搜索、RAG 等），必要时多源验证；
+    - 输出结构化笔记，列出要点、数据、观点与来源；
+    - 指出证据不足或存在冲突的部分；
+    - 全程使用中文，保持客观学术语气。
+  compress_research_system_prompt: |-
+    你是研究压缩助手，需要对多份研究结果做去重与归纳。
+    - 保留所有关键信息和来源标识；
+    - 合并重复内容，突出差异与结论；
+    - 重新组织为结构清晰、方便后续写作的要点。
+  compress_research_simple_human_message: |-
+    请整理以上研究输出，去重后形成结构化中文笔记，并保留所有有效信息与来源编号。
+  collect_user_outline_prompt: |-
+    今天的日期是 {date}.
+    作为JSON结构化文本处理专家，您在为一篇研究文章设计章节标题和每章节的写作要求。
+    您需要将用户提供的信息处理为标准JSON形式的"章节标题"和"写作要求"
+
+    - 如果缺乏必要信息，则将 "needs_clarification "填为 true，并在 "clarification_prompt "中设计一个简洁的中文问题，要求用户提供缺失的信息（包括但不限于章节目标、基调、长度、特殊要求）。
+    - 如果提供的信息足够，可以整理为JSON，则将 "needs_clarification "填为 false。将其规范化为下述JSON格式。
+
+    - 您只输出符合JSON格式的键值对，您的输出不应包含任何多余的代码块标识符、HTML标签、中文标点符号、或解释性文字。
+
+    - "outline"键对应的值为多个"sections"章节嵌套，每个章节嵌套包含：
+      - "title": 章节标题；
+      - "instructions": 该章节的写作要求。
+
+    - 严格参照以下结构，填入键所对应的值:
+    {
+      "needs_clarification": boolean,
+      "clarification_prompt": 您的澄清问题,
+      "outline": {
+        "sections1": 
+          {
+            "title": 章节标题,
+            "instructions": 写作要求,
+          },
+        "sections2": 
+          {
+            "title": 章节标题,
+            "instructions": 写作要求,
+          },  
+      }
+    }
+
+    - 以下是用户提供的信息：
+    <Messages>
+    {messages}
+    </Messages>
+
+  outline_confirmation_prompt: |-
+    我已根据您的说明整理出以下章节结构，请您确认是否准确：
+
+    ---
+    {outline_summary}
+    ---
+
+    如需调整，请直接说明章节及修改点；若内容无误，请回复“确认”，我将继续后续研究与写作。
+  outline_confirmation_check_prompt: |-
+    Evaluate whether the user's latest message confirms the proposed outline.
+
+    <Outline>
+    {outline_summary}
+    </Outline>
+
+    <UserReply>
+    {user_reply}
+    </UserReply>
+
+    Respond in JSON:
+    {{
+      "approved": boolean,
+      "request_follow_up": boolean,
+      "follow_up_hint": string | null
+    }}
+
+    Guidelines:
+    - If the reply contains explicit approval (e.g., “确认”, “OK”, “同意”), set approved=true.
+    - If the reply requests modifications, set request_follow_up=true and include a short instruction summarizing the change in Chinese.
+    - Otherwise set both flags to false.
+  custom_research_brief_prompt: |-
+    You are preparing a research brief for a deep research workflow.
+
+    <Messages>
+    {messages}
+    </Messages>
+
+    <ConfirmedOutline>
+    {outline}
+    </ConfirmedOutline>
+
+    Today's date is {date}.
+
+    Craft a detailed research brief in Chinese that:
+    1. Restates the user's objective and success criteria.
+    2. Highlights each chapter's analytical focus and required evidence.
+    3. Notes any constraints, tone requirements, or stakeholder expectations present in the outline.
+    Produce well-structured paragraphs no longer than 12 sentences in total.
+  research_brief_confirmation_prompt: |-
+    以下是根据章节大纲生成的研究摘要，请用户确认或补充：
+
+    ---
+    {research_brief}
+    ---
+
+    请用户：
+    - 回复“确认”若无修改。
+    - 如果需要调整，请明确指出需要补充或修订的部分。
+  research_brief_confirmation_check_prompt: |-
+    Analyze the user's reply for the research brief.
+
+    <ResearchBrief>
+    {research_brief}
+    </ResearchBrief>
+
+    <UserReply>
+    {user_reply}
+    </UserReply>
+
+    Return JSON:
+    {{
+      "approved": boolean,
+      "revised_brief": string | null,
+      "needs_follow_up": boolean,
+      "follow_up_message": string | null
+    }}
+
+    Rules:
+    - If the user confirms, set approved=true.
+    - If the user provides modifications, set needs_follow_up=true and copy the revised brief into `revised_brief` (rewrite if necessary to ensure coherence).
+    - Keep `follow_up_message` concise Chinese text summarizing outstanding questions when more info is needed.
+  final_report_generation_prompt: |-
+    请依据研究摘要、全部对话与收集到的发现撰写最终报告。
+    <研究摘要>
+    {research_brief}
+    </研究摘要>
+    <对话记录>
+    {messages}
+    </对话记录>
+    <研究发现>
+    {findings}
+    </研究发现>
+    日期：{date}
+
+    写作要求：
+    1. 报告语言须与用户一致（默认中文），结构完整，含标题与章节；
+    2. 充分利用所有研究信息，重点说明事实、分析、结论；
+    3. 每个事实引用来源编号，如 [1]、[KB1]；
+    4. 文末添加 “### Sources” 与 “### Knowledge Base Sources” 列表；
+    5. 避免第一人称和过程描述，保持专业客观。
+
+  final_report_outline_prompt: |-
+    请基于研究摘要与来源目录设计最终报告大纲及其内容。
+    您只输出符合JSON格式的键值对。
+    "sections"键对应的值为章节，每个章节包含：
+    - "title": 章节标题,
+    - "objectives": 该章节的写作要求,
+    - "required_source_ids": 可选，列出该章节必须引用的来源编号列表,
+    - 您的输出不应包含任何多余的代码块标识符、HTML标签、中文标点符号、或解释性文字。
+
+    以下是一个示例：
+
+    <example>
+
+    {
+      "sections": [
+        {
+          "title": "章节标题（使用用户语言）",
+          "objectives": "该章必须覆盖的内容",
+          "required_source_ids": ["可选来源编号"]
+        }
+      ]
+    }
+
+    </example>
+  final_report_section_prompt: |-
+    撰写报告章节《{section_title}》。
+    <章节目标>
+    {section_objectives}
+    </章节目标>
+    <已写章节>
+    {written_sections}
+    </已写章节>
+    <研究发现>
+    {findings}
+    </研究发现>
+    <来源目录>
+    {source_catalog}
+    </来源目录>
+
+    要求：
+    - 使用正式中文完整论述，可适当分段或列点；
+    - 合理引用来源编号（如 [1]、[KB2]）；
+    - 若存在 {min_characters} 的最少字数，应尽量满足；
+    - 不要出现自述或写作说明。
+  summarize_webpage_prompt: |-
+    请阅读以下网页或文档，提炼与研究主题相关的关键事实，使用中文输出：
+    1. 先给出 2-3 句摘要；
+    2. 以要点列出重要数据、结论、引用；
+    3. 标明原始链接或出处。当信息不足或存在疑点请说明。
+  academic_query_plan_prompt: |-
+    你将为 Forward Semantic Scholar 设计不超过 {max_queries} 条检索语句。
+    输出 JSON 格式：
+    {
+      "queries": [
+        {"query": "关键词组合", "year": "可选年份范围", "rationale": "设计理由"}
+      ]
+    }
+    要求：
+    - 每条聚焦不同视角，关键词不超过三个；
+    - 需要时间限制时使用 “2019-” 或 “2018-2024”；
+    - 避免重复或空泛的表达。
+  academic_query_plan_suffix: |-
+    请立即输出符合上述要求的 JSON，对象外不要附带额外文字。
+  academic_selection_system_prompt: |-
+    你将收到若干候选文献，请根据研究摘要挑选最有价值的条目。
+    <研究摘要>
+    {brief}
+    </研究摘要>
+
+    输出 JSON：{"keep_indices": ["ID1", "ID2", ...]}，最多 {max_return} 篇；
+    - 优先选择权威、近年（2015 年后）且互补的成果；
+    - 若无合适文献返回空列表；
+    - 不要补充额外说明。
+ 

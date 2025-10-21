@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import os
 from pathlib import Path
+import threading
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Sequence
 from uuid import uuid4
 
@@ -41,6 +42,13 @@ class ClarificationMissingError(RuntimeError):
         )
 
 
+class ResearchCancelledError(RuntimeError):
+    """Raised when a research run has been cancelled."""
+
+    def __init__(self, message: str = "Research run cancelled") -> None:
+        super().__init__(message)
+
+
 def load_environment(dotenv_path: str | os.PathLike[str] | None = ".env", *, override: bool = False) -> None:
     """Load environment variables from a .env file if present."""
 
@@ -63,6 +71,26 @@ def _deep_update(target: dict[str, Any], overrides: Mapping[str, Any]) -> dict[s
         else:
             target[key] = value
     return target
+
+
+def _normalize_override_value(value: Any) -> Any:
+    """Recursively strip LangGraph override directives from state payloads."""
+
+    if isinstance(value, Mapping):
+        if value.get("type") == "override":
+            return _normalize_override_value(value.get("value"))
+        return {k: _normalize_override_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_normalize_override_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_normalize_override_value(item) for item in value)
+    return value
+
+
+def _normalize_state(state: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a plain dict with override wrappers resolved."""
+
+    return {key: _normalize_override_value(value) for key, value in state.items()}
 
 
 def _prepare_runnable_config(
@@ -112,6 +140,28 @@ def _extract_latest_clarification(messages: Sequence[BaseMessage]) -> Optional[s
             if text:
                 return text
     return None
+
+
+def _flag_is_true(value: Any) -> bool:
+    if isinstance(value, dict):
+        return bool(value.get("value"))
+    return bool(value)
+
+
+def _fallback_clarification_prompt(
+    outline_request: bool,
+    outline_confirmation: bool,
+    brief_confirmation: bool,
+) -> str:
+    if outline_request:
+        return (
+            "请按照提示提供本次报告的章节结构（标题、要点、预计篇幅），以便继续研究。"
+        )
+    if outline_confirmation:
+        return "请确认先前的大纲是否需要调整，并说明修改方向。"
+    if brief_confirmation:
+        return "请确认研究摘要内容或指出需要修改的部分。"
+    return "请补充必要的信息，以便继续研究。"
 
 
 def _next_clarification_answer(
@@ -183,6 +233,7 @@ async def run_research_session(
     output_path: str | os.PathLike[str] | None = None,
     thread_id: Optional[str] = None,
     graph=deep_researcher,
+    cancel_event: Optional[threading.Event] = None,
 ) -> ResearchRunResult:
     """Execute a research session using a registered YAML instance."""
 
@@ -201,8 +252,30 @@ async def run_research_session(
     clarification_log: list[tuple[str, str]] = []
 
     while True:
-        final_state = await graph.ainvoke(pending_state, runnable_config)
+        if cancel_event and cancel_event.is_set():
+            raise ResearchCancelledError()
+        final_state_raw = await graph.ainvoke(pending_state, runnable_config)
+        final_state = (
+            _normalize_state(final_state_raw)
+            if isinstance(final_state_raw, Mapping)
+            else final_state_raw
+        )
+        if cancel_event and cancel_event.is_set():
+            raise ResearchCancelledError()
         final_report = str(final_state.get("final_report", "") or "")
+        outline_request_pending = _flag_is_true(final_state.get("outline_request_pending"))
+        outline_confirmation_pending = _flag_is_true(final_state.get("outline_confirmation_pending"))
+        brief_confirmation_pending = _flag_is_true(
+            final_state.get("research_brief_confirmation_pending")
+        )
+
+        pending_custom_outline = outline_request_pending or outline_confirmation_pending
+        pending_research_brief = brief_confirmation_pending
+        pending_clarification = pending_custom_outline or pending_research_brief
+
+        if pending_clarification:
+            final_report = ""
+
         if final_report.strip():
             output_file: Optional[Path] = None
             if output_path:
@@ -224,18 +297,30 @@ async def run_research_session(
                 clarifications=tuple(clarification_log),
                 output_path=output_file,
             )
+        if cancel_event and cancel_event.is_set():
+            raise ResearchCancelledError()
         messages = _messages_to_list(final_state.get("messages"))
         question = _extract_latest_clarification(messages)
+        if question is None and pending_clarification:
+            question = _fallback_clarification_prompt(
+                outline_request_pending,
+                outline_confirmation_pending,
+                brief_confirmation_pending,
+            )
         if not question:
             raise RuntimeError(
                 "Research session ended without a final report or clarification question."
             )
+        if cancel_event and cancel_event.is_set():
+            raise ResearchCancelledError()
         answer = _next_clarification_answer(
             question,
             len(clarification_log),
             responses_iter,
             clarification_callback,
         )
+        if cancel_event and cancel_event.is_set():
+            raise ResearchCancelledError()
         clarification_log.append((question, answer))
         updated_messages = messages + [HumanMessage(content=answer)]
         pending_state = {
@@ -246,18 +331,59 @@ async def run_research_session(
             "notes": [],
             "final_report": "",
         }
+        preserved_keys = {
+            key: value
+            for key, value in final_state.items()
+            if key
+            not in {
+                "messages",
+                "supervisor_messages",
+                "research_brief",
+                "raw_notes",
+                "notes",
+                "final_report",
+            }
+        }
+        if preserved_keys:
+            pending_state.update(preserved_keys)
 
 
-def run_research_session_sync(*args, **kwargs) -> ResearchRunResult:
+def run_research_session_sync(
+    instance_id: str,
+    user_prompt: str,
+    *,
+    dotenv_path: str | os.PathLike[str] | None = ".env",
+    overrides: Mapping[str, Any] | None = None,
+    clarification_responses: Sequence[str] | Iterator[str] | None = None,
+    clarification_callback: ClarificationResponder | None = None,
+    output_path: str | os.PathLike[str] | None = None,
+    thread_id: Optional[str] = None,
+    graph=deep_researcher,
+    cancel_event: Optional[threading.Event] = None,
+) -> ResearchRunResult:
     """Synchronous wrapper around :func:`run_research_session`."""
 
-    return asyncio.run(run_research_session(*args, **kwargs))
+    return asyncio.run(
+        run_research_session(
+            instance_id,
+            user_prompt,
+            dotenv_path=dotenv_path,
+            overrides=overrides,
+            clarification_responses=clarification_responses,
+            clarification_callback=clarification_callback,
+            output_path=output_path,
+            thread_id=thread_id,
+            graph=graph,
+            cancel_event=cancel_event,
+        )
+    )
 
 
 __all__ = [
     "ClarificationMissingError",
     "ClarificationResponder",
     "ResearchRunResult",
+    "ResearchCancelledError",
     "load_environment",
     "run_research_session",
     "run_research_session_sync",

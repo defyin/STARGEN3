@@ -70,6 +70,7 @@ def log_event(
 class WebSource:
     title: str
     url: str
+    snippet: Optional[str] = None
 
 
 @dataclass
@@ -155,8 +156,19 @@ def extract_source_catalog(findings: str) -> SourceCatalog:
             title = header_match.group("title").strip()
             url = ""
             doi = ""
-            for lookahead in range(idx + 1, min(idx + 6, len(lines))):
+            block_lines: list[str] = []
+            for lookahead in range(idx + 1, len(lines)):
                 line_candidate = lines[lookahead]
+                if _WEB_SOURCE_HEADER.search(line_candidate):
+                    break
+                if line_candidate.strip().startswith("--- SOURCE"):
+                    break
+                block_lines.append(line_candidate)
+                if line_candidate.strip().startswith("---") and not line_candidate.strip().startswith("--- SOURCE"):
+                    # separator line; stop accumulating but keep for downstream parsing
+                    break
+
+            for line_candidate in block_lines[:5]:
                 url_match = _WEB_SOURCE_URL.search(line_candidate)
                 if url_match:
                     url = url_match.group("url").strip()
@@ -173,8 +185,30 @@ def extract_source_catalog(findings: str) -> SourceCatalog:
                     url = normalized_doi
                 else:
                     url = f"https://doi.org/{normalized_doi}"
+            summary_lines: list[str] = []
+            capturing_summary = False
+            for line_candidate in block_lines:
+                stripped = line_candidate.strip()
+                if stripped.upper().startswith("SUMMARY:"):
+                    capturing_summary = True
+                    continue
+                if capturing_summary:
+                    if stripped.startswith("--- SOURCE"):
+                        break
+                    if stripped.startswith("---"):
+                        break
+                    summary_lines.append(stripped)
+                elif not stripped or stripped.startswith("URL:") or stripped.startswith("DOI:") or stripped.startswith("VENUE:") or stripped.startswith("AUTHORS:") or stripped.startswith("CITATIONS:"):
+                    continue
+            snippet_text = "\n".join(line for line in summary_lines if line).strip()
             if url and url not in seen_urls:
-                web_sources.append(WebSource(title=title or url, url=url))
+                web_sources.append(
+                    WebSource(
+                        title=title or url,
+                        url=url,
+                        snippet=snippet_text or None,
+                    )
+                )
                 seen_urls.add(url)
                 current_index = len(web_sources)
                 title_key = _normalize_title_key(title)

@@ -15,7 +15,7 @@ from application.api.answer.services.conversation_service import ConversationSer
 from application.core.settings import settings
 from application.writing import WritingConfigService, WritingRunContext, WritingService
 from application.writing.deep_research import run_session_sync as run_research_session_sync
-from open_deep_research.session_runner import ClarificationMissingError
+from open_deep_research.session_runner import ClarificationMissingError, ResearchCancelledError
 
 writing_blueprint = Blueprint("writing", __name__)
 writing_ns = Namespace(
@@ -250,6 +250,7 @@ def _stream_writing_session(
     log_queue: Queue[Optional[Dict[str, str]]] = Queue()
     progress_logs: list[str] = []
     completion_event = threading.Event()
+    cancel_event = threading.Event()
     outcome: Dict[str, Any] = {}
 
     instance_logger = logging.getLogger(_INSTANCE_LOGGER_NAME)
@@ -263,9 +264,12 @@ def _stream_writing_session(
                 prompt,
                 overrides=context.runtime_overrides,
                 clarification_responses=context.clarification_responses,
+                cancel_event=cancel_event,
             )
         except ClarificationMissingError as exc:
             outcome["clarification"] = exc
+        except ResearchCancelledError:
+            outcome["cancelled"] = True
         except Exception as exc:  # pragma: no cover - defensive guard
             outcome["error"] = exc
             _STREAM_LOGGER.exception("Writing stream execution failed", exc_info=exc)
@@ -301,7 +305,14 @@ def _stream_writing_session(
                 "level": item.get("level", "INFO"),
             }
             yield f"data: {json.dumps(payload)}\n\n"
+    except GeneratorExit:
+        cancel_event.set()
+        raise
+    except (ConnectionError, BrokenPipeError):
+        cancel_event.set()
+        raise
     finally:
+        cancel_event.set()
         instance_logger.removeHandler(handler)
 
     log_text = "\n".join(progress_logs)
@@ -309,6 +320,11 @@ def _stream_writing_session(
     if "error" in outcome:
         error_message = str(outcome["error"])
         yield f"data: {json.dumps({'type': 'error', 'error': error_message})}\n\n"
+        yield "data: {\"type\": \"end\"}\n\n"
+        return
+
+    if outcome.get("cancelled"):
+        yield "data: {\"type\": \"cancelled\"}\n\n"
         yield "data: {\"type\": \"end\"}\n\n"
         return
 

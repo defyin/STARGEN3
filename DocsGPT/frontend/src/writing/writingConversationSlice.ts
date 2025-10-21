@@ -36,6 +36,15 @@ const initialState: WritingConversationState = {
   clarificationResponses: [],
 };
 
+let abortController: AbortController | null = null;
+
+export function abortWritingRun() {
+  if (abortController) {
+    abortController.abort();
+    abortController = null;
+  }
+}
+
 export const sendWritingMessage = createAsyncThunk<
   {
     conversationId: string;
@@ -63,6 +72,11 @@ export const sendWritingMessage = createAsyncThunk<
     { prompt, agentId, overrides = {} },
     { getState, dispatch, rejectWithValue },
   ) => {
+    if (abortController) {
+      abortController.abort();
+    }
+    abortController = new AbortController();
+    const { signal } = abortController;
     const state = getState();
     const token = state.preference.token;
     const conversationId = state.writingConversation.conversationId;
@@ -97,6 +111,7 @@ export const sendWritingMessage = createAsyncThunk<
       const response = await writingService.streamMessage(
         requestPayload,
         token,
+        signal,
       );
       if (!response.ok) {
         const text = await response.text();
@@ -195,6 +210,14 @@ export const sendWritingMessage = createAsyncThunk<
               }
               break;
             }
+            case 'cancelled': {
+              try {
+                await reader.cancel();
+              } catch (err) {
+                /* swallow cancellation errors */
+              }
+              return rejectWithValue('aborted');
+            }
             case 'id': {
               if (typeof data.id === 'string' && data.id) {
                 conversationIdFromStream = data.id;
@@ -280,7 +303,12 @@ export const sendWritingMessage = createAsyncThunk<
         metadata: finalMetadata,
       };
     } catch (error: any) {
+      if (error?.name === 'AbortError') {
+        return rejectWithValue('aborted');
+      }
       return rejectWithValue(error?.message ?? 'Network error');
+    } finally {
+      abortController = null;
     }
   },
 );
@@ -311,6 +339,9 @@ const writingConversationSlice = createSlice({
         state.activeTopic = null;
         state.clarificationResponses = [];
       }
+    },
+    setStatus(state, action: PayloadAction<Status>) {
+      state.status = action.payload;
     },
     appendStreamingThought(state, action: PayloadAction<string>) {
       const lastQuery = state.queries[state.queries.length - 1];
@@ -397,12 +428,18 @@ const writingConversationSlice = createSlice({
         }
       })
       .addCase(sendWritingMessage.rejected, (state, action) => {
+        if (action.payload === 'aborted') {
+          state.status = 'idle';
+          state.error = null;
+          return;
+        }
         state.status = 'failed';
-        state.error =
+        const resolvedError =
           (action.payload as string) ?? action.error.message ?? 'Unknown error';
+        state.error = resolvedError;
         const lastQuery = state.queries[state.queries.length - 1];
         if (lastQuery) {
-          lastQuery.error = state.error;
+          lastQuery.error = resolvedError;
         }
         state.pendingClarification = null;
       });
@@ -416,6 +453,7 @@ export const {
   hydrateFromHistory,
   setSelectedAgentId,
   setOpeningMessage,
+  setStatus,
 } = writingConversationSlice.actions;
 export default writingConversationSlice.reducer;
 

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict
-from typing import Any, List, Optional, Dict
+from typing import Any, List, Optional, Dict, Literal
 from langchain_core.runnables import RunnableConfig
 import os
 from enum import Enum
@@ -108,6 +108,87 @@ class NodeKnowledgeBaseConfig(BaseModel):
     )
 
     model_config = ConfigDict(extra="forbid")
+
+
+class FinalReportContinuationConfig(BaseModel):
+    """Controls optional continuation passes for a strict section."""
+
+    prompt: str = Field(description="续写提示词模板")
+    min_characters: Optional[int] = Field(
+        default=None,
+        description="如果已写内容长度不少于该字符数则跳过续写",
+    )
+
+
+class FinalReportSectionConfig(BaseModel):
+    """Strict final report section specification."""
+
+    key: str = Field(default="", description="章节唯一标识，可选")
+    title: str = Field(description="章节标题")
+    prompt: str = Field(description="章节写作提示词模板")
+    objectives: str = Field(default="", description="章节写作目标说明")
+    required_source_ids: List[str] = Field(default_factory=list, description="强制引用的来源ID")
+    min_characters: Optional[int] = Field(
+        default=None, description="期望章节最少字符数（用于判定是否触发续写）"
+    )
+    continuations: List[FinalReportContinuationConfig] = Field(
+        default_factory=list,
+        description="可选的续写提示词序列",
+    )
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CustomOutlineConfig(BaseModel):
+    """Configuration block enabling user-defined outline workflows."""
+
+    enabled: bool = Field(default=False, description="启用用户自定义章节大纲流程")
+    outline_request_user_prompt: Optional[str] = Field(
+        default=None,
+        description="首次向用户索取章节结构时的提示文案",
+    )
+    outline_request_prompt: Optional[str] = Field(
+        default=None,
+        description="向用户收集大纲的提示词，可选覆盖默认值",
+    )
+    outline_confirmation_prompt: Optional[str] = Field(
+        default=None,
+        description="总结并向用户确认大纲的提示词",
+    )
+    outline_confirmation_check_prompt: Optional[str] = Field(
+        default=None,
+        description="解析用户回复是否确认大纲的提示词",
+    )
+    outline_validation_prompt: Optional[str] = Field(
+        default=None,
+        description="当大纲格式不符合要求时的再加工提示词",
+    )
+    research_brief_generation_prompt: Optional[str] = Field(
+        default=None,
+        description="基于已确认大纲生成研究摘要的提示词覆盖",
+    )
+    research_brief_confirmation_prompt: Optional[str] = Field(
+        default=None,
+        description="向用户确认研究摘要的提示词",
+    )
+    research_brief_confirmation_check_prompt: Optional[str] = Field(
+        default=None,
+        description="解析用户对研究摘要反馈的提示词",
+    )
+    require_research_brief_confirmation: bool = Field(
+        default=True,
+        description="是否要求用户确认研究摘要后再继续研究流程",
+    )
+    default_section_prompt: Optional[str] = Field(
+        default=None,
+        description="用户未提供章节单独提示时使用的默认写作提示词模板",
+    )
+    max_outline_retries: int = Field(
+        default=2,
+        description="当大纲解析失败时的最大自动尝试次数",
+    )
+    model_config = ConfigDict(extra="forbid")
+
 
 class Configuration(BaseModel):
     # General Configuration
@@ -236,6 +317,9 @@ class Configuration(BaseModel):
         }
     )
     prompt_overrides: Dict[str, str] = Field(default_factory=dict)
+    final_report_mode: Literal["auto", "strict"] = Field(default="auto")
+    final_report_sections: List[FinalReportSectionConfig] = Field(default_factory=list)
+    custom_outline: CustomOutlineConfig = Field(default_factory=CustomOutlineConfig)
     # Model Configuration
     summarization_model: str = Field(
         default="openai:gpt-4.1-nano",

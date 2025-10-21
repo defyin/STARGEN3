@@ -501,6 +501,154 @@ appropriate, return {{"keep_indices": []}}.
 """
 
 
+collect_user_outline_prompt = """
+You are assisting in planning a long-form research report. Review the conversation so far and determine whether the user has provided a clear chapter outline with writing requirements.
+
+<Messages>
+{messages}
+</Messages>
+
+Today's date is {date}.
+
+Respond strictly in JSON with the following schema:
+{{
+  "needs_clarification": boolean,
+  "clarification_prompt": string,
+  "outline": {{
+    "sections": [
+      {{
+        "key": string,
+        "title": string,
+        "instructions": string,
+        "prompt_template": string | null,
+        "min_characters": integer | null,
+        "continuation_prompts": [string, ...]
+      }}
+    ],
+    "notes": string | null
+  }} | null
+}}
+
+Rules:
+- If the user has not supplied a detailed structure, set "needs_clarification" to true and craft a concise Chinese question in "clarification_prompt" asking them to provide the outline (including section goals, tone, length, special requirements).
+- If a structure exists, set "needs_clarification" to false. Normalize it into the outline schema above. Derive unique `key` values (slug style) when absent.
+- When `prompt_template` is unavailable, set it to null.
+- `continuation_prompts` should default to an empty array unless the user explicitly requests multi-pass writing.
+- Keep the JSON compact; do not wrap it in markdown fences.
+"""
+
+
+outline_confirmation_prompt = """
+我已根据您的说明整理出以下章节结构，请您确认是否准确：
+
+---
+{outline_summary}
+---
+
+如需调整，请直接说明章节及修改点；若内容无误，请回复“确认”，我将继续后续研究与写作。
+"""
+
+
+outline_confirmation_check_prompt = """
+Evaluate whether the user's latest message confirms the proposed outline.
+
+<Outline>
+{outline_summary}
+</Outline>
+
+<UserReply>
+{user_reply}
+</UserReply>
+
+Respond in JSON:
+{{
+  "approved": boolean,
+  "request_follow_up": boolean,
+  "follow_up_hint": string | null
+}}
+
+Guidelines:
+- If the reply contains explicit approval (e.g., “确认”, “OK”, “同意”), set approved=true.
+- If the reply requests modifications, set request_follow_up=true and include a short instruction summarizing the change in Chinese.
+- Otherwise set both flags to false.
+"""
+
+
+custom_research_brief_prompt = """
+You are preparing a research brief for a deep research workflow.
+
+<Messages>
+{messages}
+</Messages>
+
+<ConfirmedOutline>
+{outline}
+</ConfirmedOutline>
+
+Today's date is {date}.
+
+Craft a detailed research brief in Chinese that:
+1. Restates the user's objective and success criteria.
+2. Highlights each chapter's analytical focus and required evidence.
+3. Notes any constraints, tone requirements, or stakeholder expectations present in the outline.
+Produce well-structured paragraphs no longer than 12 sentences in total.
+"""
+
+
+research_brief_confirmation_prompt = """
+以下是根据章节大纲生成的研究摘要，请用户确认或补充：
+
+---
+{research_brief}
+---
+
+请用户：
+- 回复“确认”若无修改。
+- 如果需要调整，请明确指出需要补充或修订的部分。
+"""
+
+
+research_brief_confirmation_check_prompt = """
+Analyze the user's reply for the research brief.
+
+<ResearchBrief>
+{research_brief}
+</ResearchBrief>
+
+<UserReply>
+{user_reply}
+</UserReply>
+
+Return JSON:
+{{
+  "approved": boolean,
+  "revised_brief": string | null,
+  "needs_follow_up": boolean,
+  "follow_up_message": string | null
+}}
+
+Rules:
+- If the user confirms, set approved=true.
+- If the user provides modifications, set needs_follow_up=true and copy the revised brief into `revised_brief` (rewrite if necessary to ensure coherence).
+- Keep `follow_up_message` concise Chinese text summarizing outstanding questions when more info is needed.
+"""
+
+
+outline_validation_prompt = """
+The following outline JSON failed validation ({error}).
+
+<Original>
+{outline_json}
+</Original>
+
+Rewrite the outline to fit the expected schema. Ensure:
+- Valid JSON with keys: key, title, instructions, prompt_template, min_characters, continuation_prompts.
+- Provide meaningful keys (slug style). 
+- If information is missing, infer sensible defaults based on the source notes.
+Output JSON only.
+"""
+
+
 __all__ = [
     "clarify_with_user_instructions",
     "transform_messages_into_research_topic_prompt",
@@ -515,6 +663,13 @@ __all__ = [
     "academic_query_plan_prompt",
     "academic_query_plan_suffix",
     "academic_selection_system_prompt",
+    "collect_user_outline_prompt",
+    "outline_confirmation_prompt",
+    "outline_confirmation_check_prompt",
+    "custom_research_brief_prompt",
+    "research_brief_confirmation_prompt",
+    "research_brief_confirmation_check_prompt",
+    "outline_validation_prompt",
     "get_prompt",
 ]
 

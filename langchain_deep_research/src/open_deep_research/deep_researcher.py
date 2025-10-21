@@ -4,14 +4,14 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from typing import Literal, Sequence, Optional, List, Dict
+from typing import Literal, Sequence, Optional, List, Dict, Any, Mapping
 
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage, ToolMessage, get_buffer_string, filter_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import START, END, StateGraph
 from langgraph.types import Command
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from open_deep_research.configuration import (
     Configuration, 
 )
@@ -25,6 +25,11 @@ from open_deep_research.state import (
     ResearchComplete,
     ReportOutline,
     ReportOutlineSection,
+    ReportSectionContinuation,
+    OutlinePlan,
+    OutlineCollectionResult,
+    OutlineConfirmationResult,
+    ResearchBriefConfirmationResult,
 )
 from open_deep_research.prompts import get_prompt
 from open_deep_research.utils import (
@@ -147,6 +152,309 @@ KB_CITATION_BLOCK_PATTERN = re.compile(r"\[(?P<inner>[^\]]*KB[^\]]*)\]")
 KB_MARKER_PATTERN = re.compile(r"\[KB\d+\]")
 SOURCE_NOTE_PATTERN = re.compile(r"\[Source[^\]]*\]", re.IGNORECASE)
 FINDINGS_BACKTICK_PATTERN = re.compile(r"Findings\s*`([^`]+)`", re.IGNORECASE)
+
+
+class _SafeFormatDict(dict):
+    """Allow missing keys when formatting user-provided prompt templates."""
+
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
+
+
+def _format_prompt_template(template: str, context: Dict[str, Any]) -> str:
+    """Format a prompt template while preserving unknown placeholders."""
+
+    return template.format_map(_SafeFormatDict(context))
+
+
+def _character_count(value: str) -> int:
+    """Lightweight character count used for continuation heuristics."""
+
+    return len((value or "").strip())
+
+
+def _outline_to_summary(outline: OutlinePlan | None) -> str:
+    """Return a human-readable outline summary."""
+
+    if not outline or not outline.sections:
+        return "（尚未提供章节结构）"
+
+    lines: list[str] = []
+    for index, section in enumerate(outline.sections, start=1):
+        title = section.title or f"章节 {index}"
+        key = section.key or f"section_{index}"
+        lines.append(f"{index}. {title} ({key})")
+        details: list[str] = []
+        if section.instructions:
+            details.append(section.instructions.strip())
+        if section.min_characters:
+            details.append(f"最少字数：{section.min_characters}")
+        if section.prompt_template:
+            details.append("自定义写作提示已设置")
+        if section.continuation_prompts:
+            details.append(f"续写提示 {len(section.continuation_prompts)} 个")
+        if details:
+            lines.append("   - " + "；".join(details))
+    if outline.notes:
+        lines.append(f"附加说明：{outline.notes}")
+    return "\n".join(lines)
+
+
+def _sanitize_section_key(value: str, fallback: str) -> str:
+    """Return a slug-like key while preserving basic unicode characters."""
+
+    candidate = re.sub(r"\s+", "_", str(value or "").strip())
+    candidate = candidate.strip("_")
+    return candidate or fallback
+
+
+def _outline_to_report_sections(
+    outline: OutlinePlan,
+    configurable: Configuration,
+) -> list[ReportOutlineSection]:
+    """Convert a user-defined outline into report sections."""
+
+    if not outline or not outline.sections:
+        return []
+
+    custom_cfg = configurable.custom_outline
+    default_prompt = custom_cfg.default_section_prompt
+    sections: list[ReportOutlineSection] = []
+    for spec in outline.sections:
+        prompt_template = spec.prompt_template or default_prompt
+        continuations = [
+            ReportSectionContinuation(prompt_template=item, min_characters=None)
+            for item in (spec.continuation_prompts or [])
+            if item
+        ]
+        sections.append(
+            ReportOutlineSection(
+                title=spec.title or spec.key or "未命名章节",
+                objectives=spec.instructions or "",
+                required_source_ids=[],
+                prompt_template=prompt_template,
+                min_characters=spec.min_characters,
+                continuations=continuations,
+            )
+        )
+    return sections
+
+
+def _coerce_outline_plan(value: Any) -> OutlinePlan | None:
+    """Convert serialized outline payloads back into OutlinePlan instances."""
+
+    if value is None:
+        return None
+    if isinstance(value, OutlinePlan):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        return _coerce_outline_plan(parsed)
+    if isinstance(value, Mapping):
+        try:
+            return OutlinePlan.model_validate(value)
+        except ValidationError:
+            return None
+    return None
+
+
+def _build_user_outline(state: AgentState, configurable: Configuration) -> ReportOutline | None:
+    """Build a ReportOutline from user-confirmed outline data."""
+
+    outline = _coerce_outline_plan(state.get("user_outline"))
+    if outline is None:
+        return None
+    sections = _outline_to_report_sections(outline, configurable)
+    if not sections:
+        return None
+    return ReportOutline(sections=sections)
+
+
+def _parse_json_response(raw_content: Any) -> Dict[str, Any]:
+    if isinstance(raw_content, list):
+        raw_content = "".join(str(part) for part in raw_content)
+    text = str(raw_content).strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) >= 3 and lines[0].startswith("```"):
+            text = "\n".join(lines[1:-1]).strip()
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:].strip()
+    return json.loads(text)
+
+
+def _normalize_outline_payload(payload: Any) -> Dict[str, Any]:
+    """Coerce outline collection payloads into a consistent shape before validation."""
+
+    if not isinstance(payload, dict):
+        raise ValueError("Outline payload必须是JSON对象。")
+
+    normalized: Dict[str, Any] = dict(payload)
+
+    # Ensure boolean flag is always present.
+    needs_clarification = normalized.get("needs_clarification", False)
+    if isinstance(needs_clarification, str):
+        needs_clarification = needs_clarification.strip().lower() in {"true", "1", "yes"}
+    normalized["needs_clarification"] = bool(needs_clarification)
+
+    # Guarantee the clarification prompt is a string (allowing empty).
+    clarification_prompt = normalized.get("clarification_prompt")
+    if clarification_prompt is None:
+        normalized["clarification_prompt"] = ""
+    elif not isinstance(clarification_prompt, str):
+        normalized["clarification_prompt"] = str(clarification_prompt)
+    else:
+        normalized["clarification_prompt"] = clarification_prompt.strip()
+
+    outline = normalized.get("outline")
+    if outline in (None, "", []):
+        normalized["outline"] = None
+        return normalized
+
+    if isinstance(outline, list):
+        outline = {"sections": outline, "notes": None}
+    elif isinstance(outline, str):
+        outline = {
+            "sections": [
+                {
+                    "key": "",
+                    "title": outline,
+                    "instructions": outline,
+                }
+            ],
+            "notes": None,
+        }
+    elif not isinstance(outline, dict):
+        raise ValueError("outline 字段必须是对象或数组。")
+
+    outline_dict: Dict[str, Any] = dict(outline)
+    sections = outline_dict.get("sections")
+    if not isinstance(sections, list):
+        section_candidates: list[Dict[str, Any]] = []
+        removal_keys: list[str] = []
+        for key, value in outline_dict.items():
+            normalized_key = str(key).strip().lower()
+            if normalized_key == "sections":
+                continue
+            if normalized_key.startswith("sections"):
+                removal_keys.append(key)
+                if isinstance(value, Mapping):
+                    section_candidates.append(dict(value))
+                elif isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, Mapping):
+                            section_candidates.append(dict(item))
+                        elif isinstance(item, str) and item.strip():
+                            section_candidates.append(
+                                {"key": "", "title": item, "instructions": item}
+                            )
+                elif isinstance(value, str) and value.strip():
+                    section_candidates.append(
+                        {"key": "", "title": value, "instructions": value}
+                    )
+        for key in removal_keys:
+            outline_dict.pop(key, None)
+        if section_candidates:
+            sections = section_candidates
+        elif isinstance(outline_dict.get("outline"), list):
+            # Some models might nest sections directly inside outline as a list.
+            sections = list(outline_dict["outline"])
+    normalized_sections: list[Dict[str, Any]] = []
+
+    if isinstance(sections, list):
+        for item in sections:
+            if not isinstance(item, dict):
+                # If the model returns a plain string, wrap it.
+                if isinstance(item, str):
+                    entry = {"key": "", "title": item, "instructions": item}
+                    normalized_sections.append(entry)
+                continue
+
+            section = dict(item)
+            key = section.get("key")
+            if key is None:
+                key = ""
+            section["key"] = str(key)
+
+            title = section.get("title")
+            section["title"] = str(title or "").strip()
+
+            instructions = section.get("instructions")
+            section["instructions"] = str(instructions or "").strip()
+
+            prompt_template = section.get("prompt_template")
+            if prompt_template in ("", None):
+                section["prompt_template"] = None
+            else:
+                section["prompt_template"] = str(prompt_template)
+
+            continuation_prompts = section.get("continuation_prompts")
+            if continuation_prompts is None:
+                section["continuation_prompts"] = []
+            elif isinstance(continuation_prompts, list):
+                section["continuation_prompts"] = [
+                    str(value).strip()
+                    for value in continuation_prompts
+                    if str(value).strip()
+                ]
+            else:
+                section["continuation_prompts"] = [str(continuation_prompts)]
+
+            min_chars = section.get("min_characters")
+            if isinstance(min_chars, str):
+                stripped = min_chars.strip()
+                section["min_characters"] = int(stripped) if stripped.isdigit() else None
+            elif isinstance(min_chars, (int, float)):
+                section["min_characters"] = int(min_chars)
+            else:
+                section["min_characters"] = None
+
+            normalized_sections.append(section)
+    else:
+        normalized_sections = []
+
+    outline_dict["sections"] = normalized_sections
+
+    notes = outline_dict.get("notes")
+    if notes in (None, ""):
+        outline_dict["notes"] = None
+    else:
+        outline_dict["notes"] = str(notes)
+
+    normalized["outline"] = outline_dict
+    return normalized
+
+
+def _prepare_outline_for_storage(outline: OutlinePlan) -> OutlinePlan:
+    """Fill in missing defaults and ensure unique section keys."""
+
+    if not outline or not outline.sections:
+        return outline
+
+    used_keys: set[str] = set()
+    for index, section in enumerate(outline.sections, start=1):
+        base_key = section.key or section.title or f"section_{index}"
+        normalized_key = _sanitize_section_key(base_key, f"section_{index}")
+        if normalized_key in used_keys:
+            suffix = 2
+            while f"{normalized_key}_{suffix}" in used_keys:
+                suffix += 1
+            normalized_key = f"{normalized_key}_{suffix}"
+        used_keys.add(normalized_key)
+        section.key = normalized_key
+        section.title = section.title or f"章节 {index}"
+        section.instructions = section.instructions or ""
+        if section.prompt_template == "":
+            section.prompt_template = None
+        section.continuation_prompts = section.continuation_prompts or []
+    return outline
 
 
 class AcademicQueryItem(BaseModel):
@@ -449,6 +757,7 @@ async def run_academic_pipeline(
 def _normalize_inline_citations(report_text: str, source_catalog: SourceCatalog) -> str:
     normalized = report_text
     alias_map = getattr(source_catalog, "alias_map", {}) or {}
+    max_web_index = len(source_catalog.web_sources)
 
     def _sanitize_alias_token(value: str) -> str:
         cleaned = value.strip().lower()
@@ -464,16 +773,28 @@ def _normalize_inline_citations(report_text: str, source_catalog: SourceCatalog)
         sanitized = _sanitize_alias_token(token)
         if not sanitized:
             return None
+        token_lower = token.strip().lower()
+        if token_lower.startswith("kb"):
+            digits = re.findall(r"\d+", token_lower)
+            if digits:
+                return f"KB{int(digits[0])}"
+            return "KB1"
+        digit_candidates = re.findall(r"\d+", token)
+        if digit_candidates:
+            for candidate in digit_candidates:
+                idx_value = int(candidate)
+                if 1 <= idx_value <= max_web_index:
+                    return str(idx_value)
         if sanitized in alias_map:
             return str(alias_map[sanitized])
         if sanitized.isdigit():
-            return sanitized
-        digit_candidates = re.findall(r"\d+", token)
+            idx_value = int(sanitized)
+            if 1 <= idx_value <= max_web_index:
+                return str(idx_value)
+            return None
         for candidate in digit_candidates:
             if candidate in alias_map:
                 return str(alias_map[candidate])
-        if digit_candidates:
-            return digit_candidates[0]
         return None
 
     for idx, source in enumerate(source_catalog.web_sources, start=1):
@@ -508,16 +829,24 @@ def _normalize_inline_citations(report_text: str, source_catalog: SourceCatalog)
     def simplify_bracket(match: re.Match[str]) -> str:
         inner = match.group("inner")
         parts = [part.strip() for part in inner.split(",")]
-        resolved_parts: list[str] = []
-        seen_resolved: set[str] = set()
+        numeric_parts: list[str] = []
+        kb_parts: list[str] = []
+        carried_parts: list[str] = []
+        seen_numeric: set[str] = set()
+        seen_kb: set[str] = set()
         changed = False
         for part in parts:
             alias_value = _resolve_alias(part)
             if alias_value:
                 changed = True
-                if alias_value not in seen_resolved:
-                    resolved_parts.append(alias_value)
-                    seen_resolved.add(alias_value)
+                if alias_value.startswith("KB"):
+                    if alias_value not in seen_kb:
+                        kb_parts.append(alias_value)
+                        seen_kb.add(alias_value)
+                else:
+                    if alias_value not in seen_numeric:
+                        numeric_parts.append(alias_value)
+                        seen_numeric.add(alias_value)
                 continue
             candidate = part
             if "_" in candidate:
@@ -525,22 +854,48 @@ def _normalize_inline_citations(report_text: str, source_catalog: SourceCatalog)
                 sanitized_prefix = _resolve_alias(prefix)
                 if sanitized_prefix:
                     changed = True
-                    if sanitized_prefix not in seen_resolved:
-                        resolved_parts.append(sanitized_prefix)
-                        seen_resolved.add(sanitized_prefix)
+                    if sanitized_prefix.startswith("KB"):
+                        if sanitized_prefix not in seen_kb:
+                            kb_parts.append(sanitized_prefix)
+                            seen_kb.add(sanitized_prefix)
+                    else:
+                        if sanitized_prefix not in seen_numeric:
+                            numeric_parts.append(sanitized_prefix)
+                            seen_numeric.add(sanitized_prefix)
                     continue
             if "-" in candidate:
                 prefix, _suffix = candidate.split("-", 1)
                 prefix_value = _resolve_alias(prefix) or (prefix.strip() if prefix.strip().isdigit() else None)
                 if prefix_value:
                     changed = True
-                    if prefix_value not in seen_resolved:
-                        resolved_parts.append(prefix_value)
-                        seen_resolved.add(prefix_value)
+                    if prefix_value.startswith("KB"):
+                        if prefix_value not in seen_kb:
+                            kb_parts.append(prefix_value)
+                            seen_kb.add(prefix_value)
+                    else:
+                        if prefix_value not in seen_numeric:
+                            numeric_parts.append(prefix_value)
+                            seen_numeric.add(prefix_value)
                     continue
-            resolved_parts.append(candidate)
+            candidate_stripped = candidate.strip()
+            if not candidate_stripped:
+                continue
+            if re.search(r"\d", candidate_stripped):
+                changed = True
+                continue
+            carried_parts.append(candidate_stripped)
+        segments: list[str] = []
+        combined_numeric = list(numeric_parts)
+        if carried_parts:
+            combined_numeric.extend(carried_parts)
+        if combined_numeric:
+            segments.append("[" + ", ".join(combined_numeric) + "]")
+        if kb_parts:
+            segments.append("[" + ", ".join(kb_parts) + "]")
+        if segments:
+            return "".join(segments)
         if changed:
-            return "[" + ", ".join(resolved_parts) + "]"
+            return ""
         return match.group(0)
 
     normalized = re.sub(r"\[(?P<inner>[^\]]+)\]", simplify_bracket, normalized)
@@ -574,9 +929,8 @@ def _normalize_kb_citations(report_text: str, source_catalog: SourceCatalog) -> 
         if digits:
             identifier = f"KB{int(digits[0])}"
             return identifier
-        numeric_only = re.fullmatch(r"\d+", stripped)
-        if numeric_only:
-            return f"KB{int(stripped)}"
+        if stripped.isdigit():
+            return None
         normalized = stripped
         if normalized.lower().startswith("kb"):
             normalized = normalized[2:]
@@ -673,6 +1027,52 @@ def _build_sources_appendix(source_catalog: SourceCatalog) -> str:
                 f"[{kb_source.identifier}] Collection: {kb_source.collection.strip()} | Document: {kb_source.document.strip()}"
             )
     return "\n".join(lines)
+
+
+def _build_structured_sources(source_catalog: SourceCatalog) -> list[dict[str, Any]]:
+    """Return structured source entries for UI consumption."""
+
+    entries: list[dict[str, Any]] = []
+
+    for idx, source in enumerate(source_catalog.web_sources, start=1):
+        title = (source.title or "").strip() or source.url
+        snippet = (source.snippet or "").strip()
+        if not snippet:
+            snippet = source.url
+        entries.append(
+            {
+                "id": idx,
+                "type": "web",
+                "title": title,
+                "text": snippet,
+                "link": source.url or "",
+                "citation": f"[{idx}]",
+            }
+        )
+
+    for kb_source in source_catalog.knowledge_base_sources:
+        collection = (kb_source.collection or "").strip()
+        document = (kb_source.document or "").strip()
+        description_parts: list[str] = []
+        if collection:
+            description_parts.append(f"集合: {collection}")
+        if document:
+            description_parts.append(f"文档: {document}")
+        description = " | ".join(description_parts)
+        if not description:
+            description = f"集合: {collection or 'N/A'}"
+        entries.append(
+            {
+                "id": kb_source.identifier,
+                "type": "knowledge_base",
+                "title": document or kb_source.identifier,
+                "text": description,
+                "link": "local",
+                "citation": f"[{kb_source.identifier}]",
+            }
+        )
+
+    return entries
 
 
 def _remove_duplicate_source_sections(report_text: str) -> str:
@@ -801,46 +1201,104 @@ async def _write_report_section(
 ) -> str:
     written_sections_block = "\n\n".join(written_sections) if written_sections else "(No sections written yet)"
     required_source_ids = ", ".join(section.required_source_ids) if section.required_source_ids else "None"
+    base_template = section.prompt_template or get_prompt("final_report_section_prompt", configurable)
+    context = {
+        "research_brief": research_brief,
+        "messages": messages_blob,
+        "section_title": section.title,
+        "section_objectives": section.objectives,
+        "required_source_ids": required_source_ids,
+        "source_catalog": source_catalog_text,
+        "written_sections": written_sections_block,
+        "findings": findings,
+        "existing_content": "",
+    }
 
     last_error: Exception | None = None
     for attempt in range(max_attempts):
         try:
-            section_prompt_template = get_prompt("final_report_section_prompt", configurable)
-            prompt = section_prompt_template.format(
-                research_brief=research_brief,
-                messages=messages_blob,
-                section_title=section.title,
-                section_objectives=section.objectives,
-                required_source_ids=required_source_ids,
-                source_catalog=source_catalog_text,
-                written_sections=written_sections_block,
-                findings=findings,
-            )
+            prompt = _format_prompt_template(base_template, context)
             model_config = get_model_config_for_init_chat_model(
                 model_name,
                 model_max_tokens,
                 runnable_config,
                 ["langsmith:nostream"],
             )
-            response = await (
-                configurable_model
-                .with_retry(stop_after_attempt=configurable.max_structured_output_retries)
-                .with_config(model_config)
-                .ainvoke([HumanMessage(content=prompt)])
-            )
-            section_text = getattr(response, "content", response)
-            if isinstance(section_text, list):
-                section_text = "".join(str(part) for part in section_text)
-            section_text = str(section_text).strip()
-            if not section_text:
-                raise ValueError("empty section returned")
-            if is_html_error_page(section_text):
-                raise ValueError("model returned HTML error page")
-            return section_text
+            async def _invoke(prompt_text: str) -> str:
+                response = await (
+                    configurable_model
+                    .with_retry(stop_after_attempt=configurable.max_structured_output_retries)
+                    .with_config(model_config)
+                    .ainvoke([HumanMessage(content=prompt_text)])
+                )
+                section_text_inner = getattr(response, "content", response)
+                if isinstance(section_text_inner, list):
+                    section_text_inner = "".join(str(part) for part in section_text_inner)
+                section_text_inner = str(section_text_inner).strip()
+                if not section_text_inner:
+                    raise ValueError("empty section returned")
+                if is_html_error_page(section_text_inner):
+                    raise ValueError("model returned HTML error page")
+                return section_text_inner
+
+            section_text = await _invoke(prompt)
+            current_text = section_text
+
+            for continuation in section.continuations:
+                if continuation.min_characters is not None and _character_count(current_text) >= continuation.min_characters:
+                    continue
+                if not continuation.prompt_template:
+                    continue
+                continuation_context = dict(context)
+                continuation_context["existing_content"] = current_text
+                continuation_prompt = _format_prompt_template(continuation.prompt_template, continuation_context)
+                continuation_text = await _invoke(continuation_prompt)
+                if continuation_text:
+                    current_text = (current_text + "\n\n" + continuation_text).strip()
+
+            if section.min_characters is not None and _character_count(current_text) < section.min_characters:
+                log_event(
+                    configurable,
+                    f"⚠️ Section '{section.title}' length {len(current_text)} chars below configured minimum {section.min_characters}",
+                    logging.INFO,
+                )
+            return current_text
         except Exception as exc:  # noqa: PERF203
             last_error = exc
             log_event(configurable, f"Section '{section.title}' attempt {attempt + 1} failed: {exc}", logging.WARNING)
     raise SectionGenerationError(str(last_error) if last_error else "unknown error")
+
+
+def _build_strict_outline(configurable: Configuration) -> ReportOutline | None:
+    """Construct a deterministic outline from YAML when strict mode is enabled."""
+
+    if configurable.final_report_mode != "strict":
+        return None
+    if not configurable.final_report_sections:
+        return None
+
+    sections: list[ReportOutlineSection] = []
+    for section_cfg in configurable.final_report_sections:
+        continuations = [
+            ReportSectionContinuation(
+                prompt_template=cont.prompt,
+                min_characters=cont.min_characters,
+            )
+            for cont in section_cfg.continuations
+            if cont.prompt
+        ]
+        sections.append(
+            ReportOutlineSection(
+                title=section_cfg.title,
+                objectives=section_cfg.objectives,
+                required_source_ids=section_cfg.required_source_ids,
+                prompt_template=section_cfg.prompt,
+                min_characters=section_cfg.min_characters,
+                continuations=continuations,
+            )
+        )
+
+    return ReportOutline(sections=sections)
 
 
 async def _attempt_sectioned_report(
@@ -851,20 +1309,24 @@ async def _attempt_sectioned_report(
     findings: str,
     source_catalog: SourceCatalog,
     model_name: str,
+    state: AgentState,
 ) -> str:
     model_max_tokens = get_model_token_limit(model_name) or configurable.final_report_model_max_tokens
     source_catalog_text = source_catalog.to_prompt_block()
-
-    outline = await _generate_report_outline(
-        configurable,
-        runnable_config,
-        research_brief,
-        messages_blob,
-        findings,
-        source_catalog_text,
-        model_name,
-        model_max_tokens,
-    )
+    outline = _build_user_outline(state, configurable)
+    if outline is None:
+        outline = _build_strict_outline(configurable)
+    if outline is None:
+        outline = await _generate_report_outline(
+            configurable,
+            runnable_config,
+            research_brief,
+            messages_blob,
+            findings,
+            source_catalog_text,
+            model_name,
+            model_max_tokens,
+        )
 
     written_sections: list[str] = []
     section_bodies: list[str] = []
@@ -963,10 +1425,27 @@ async def _single_pass_final_report(
         else:
             continue
     raise ReportSynthesisError("Single-pass fallback exhausted all models")
-async def clarify_with_user(state: AgentState, config: RunnableConfig) -> Command[Literal["write_research_brief", "__end__"]]:
+async def clarify_with_user(state: AgentState, config: RunnableConfig) -> Command[Literal["write_research_brief", "collect_user_outline", "confirm_research_brief", "__end__"]]:
     configurable = Configuration.from_runnable_config(config)
+    custom_cfg = configurable.custom_outline
+    if custom_cfg.enabled:
+        outline_requested = bool(state.get("outline_request_pending"))
+        outline_confirmed = _coerce_outline_plan(state.get("user_outline"))
+        confirmation_pending = bool(state.get("outline_confirmation_pending"))
+        research_brief_pending = bool(state.get("research_brief_confirmation_pending"))
+        research_brief_ready = state.get("research_brief")
+
+        if outline_requested or confirmation_pending or not outline_confirmed:
+            return Command(goto="collect_user_outline")
+
+        if research_brief_pending or not research_brief_ready:
+            return Command(goto="confirm_research_brief")
+
+        if not configurable.allow_clarification:
+            return Command(goto="write_research_brief")
     if not configurable.allow_clarification:
-        return Command(goto="write_research_brief")
+        next_step = "collect_user_outline" if custom_cfg.enabled else "write_research_brief"
+        return Command(goto=next_step)
     messages = state["messages"]
     model_config = get_model_config_for_init_chat_model(
         configurable.research_model,
@@ -985,14 +1464,352 @@ async def clarify_with_user(state: AgentState, config: RunnableConfig) -> Comman
         )
     ])
     if response.need_clarification:
-        return Command(goto=END, update={"messages": [AIMessage(content=response.question)]})
+        return Command(
+            goto=END,
+            update={"messages": [AIMessage(content=response.question)]},
+        )
     else:
-        return Command(goto="write_research_brief", update={"messages": [AIMessage(content=response.verification)]})
+        return Command(
+            goto="write_research_brief",
+            update={"messages": [AIMessage(content=response.verification)]},
+        )
+
+
+async def collect_user_outline(state: AgentState, config: RunnableConfig) -> Command[Literal["confirm_research_brief", "__end__"]]:
+    base_config = Configuration.from_runnable_config(config)
+    custom_cfg = base_config.custom_outline
+    if not custom_cfg.enabled:
+        return Command(goto="confirm_research_brief")
+
+    messages = state.get("messages", [])
+    messages_blob = get_buffer_string(messages)
+    outline_draft = _coerce_outline_plan(state.get("user_outline_draft"))
+    outline_confirmed = _coerce_outline_plan(state.get("user_outline"))
+    outline_confirmation_pending = bool(state.get("outline_confirmation_pending"))
+
+    research_model_config = get_model_config_for_init_chat_model(
+        base_config.research_model,
+        base_config.research_model_max_tokens,
+        config,
+        ["langsmith:nostream"],
+    )
+
+    if outline_confirmation_pending and outline_draft:
+        user_reply = _latest_human_text(messages)
+        if not user_reply:
+            reminder = "请回复确认章节大纲或说明需要调整的部分，以便继续进行研究。"
+            return Command(
+                goto=END,
+                update={
+                    "messages": [AIMessage(content=reminder)],
+                    "outline_confirmation_pending": {"type": "override", "value": True},
+                },
+            )
+        confirmation_prompt_template = (
+            custom_cfg.outline_confirmation_check_prompt
+            or get_prompt("outline_confirmation_check_prompt", base_config)
+        )
+        confirmation_prompt = confirmation_prompt_template.format(
+            outline_summary=_outline_to_summary(outline_draft),
+            user_reply=user_reply,
+        )
+        confirmation_model = (
+            configurable_model
+            .with_retry(stop_after_attempt=base_config.max_structured_output_retries)
+            .with_config(research_model_config)
+        )
+        raw_confirmation = await confirmation_model.ainvoke([HumanMessage(content=confirmation_prompt)])
+        result_payload = _parse_json_response(getattr(raw_confirmation, "content", raw_confirmation))
+        result = OutlineConfirmationResult.model_validate(result_payload)
+        if result.approved:
+            log_event(base_config, "✅ 用户已确认章节大纲")
+            return Command(
+                goto="confirm_research_brief",
+                update={
+                    "user_outline": {"type": "override", "value": outline_draft},
+                    "user_outline_draft": {"type": "override", "value": None},
+                    "outline_confirmation_pending": {"type": "override", "value": False},
+                    "outline_request_pending": {"type": "override", "value": False},
+                    "outline_last_user_message": {"type": "override", "value": user_reply},
+                },
+            )
+        if result.request_follow_up:
+            follow_up_message = result.follow_up_hint or "请补充或调整章节大纲的细节，以便我更新结构。"
+            log_event(base_config, f"ℹ️ 用户请求调整大纲：{follow_up_message}")
+            return Command(
+                goto=END,
+                update={
+                    "messages": [AIMessage(content=follow_up_message)],
+                    "outline_confirmation_pending": {"type": "override", "value": False},
+                    "outline_request_pending": {"type": "override", "value": True},
+                    "user_outline_draft": {"type": "override", "value": None},
+                    "outline_last_user_message": {"type": "override", "value": user_reply},
+                },
+            )
+        ambiguous_msg = "请明确是否确认上述章节大纲，或指出需要修改的部分。"
+        return Command(
+            goto=END,
+            update={
+                "messages": [AIMessage(content=ambiguous_msg)],
+                "outline_confirmation_pending": {"type": "override", "value": True},
+                "outline_last_user_message": {"type": "override", "value": user_reply},
+            },
+        )
+
+    if outline_confirmed and not state.get("outline_request_pending"):
+        return Command(goto="confirm_research_brief")
+
+    outline_request_pending = bool(state.get("outline_request_pending"))
+
+    if not outline_request_pending:
+        base_user_message = custom_cfg.outline_request_user_prompt or (
+            "请提供本次报告的章节结构，包括每个章节的标题、写作目标、重点信息和期望字数（如无要求可写自定）。"
+        )
+        request_message = base_user_message.rstrip("。?!；，；\n ") + "？"
+        last_human = _latest_human_text(messages)
+        log_event(base_config, "ℹ️ 首次请求用户提供章节结构")
+        return Command(
+            goto=END,
+            update={
+                "messages": [AIMessage(content=request_message)],
+                "outline_request_pending": {"type": "override", "value": True},
+                "outline_confirmation_pending": {"type": "override", "value": False},
+                "outline_last_user_message": {"type": "override", "value": last_human},
+            },
+        )
+
+    user_reply = _latest_human_text(messages)
+    last_recorded = state.get("outline_last_user_message")
+    if not user_reply or not user_reply.strip() or (last_recorded and user_reply.strip() == str(last_recorded).strip()):
+        reminder = "仍未收到章节结构，请列出每章标题、目标和字数要求，以便继续。"
+        return Command(
+            goto=END,
+            update={
+                "messages": [AIMessage(content=reminder)],
+                "outline_request_pending": {"type": "override", "value": True},
+                "outline_last_user_message": {"type": "override", "value": last_recorded},
+            },
+        )
+
+    outline_prompt_template = (
+        custom_cfg.outline_request_prompt
+        or get_prompt("collect_user_outline_prompt", base_config)
+    )
+    outline_prompt = outline_prompt_template.format(
+        messages=messages_blob,
+        date=get_today_str(),
+    )
+    outline_model = (
+        configurable_model
+        .with_retry(stop_after_attempt=base_config.max_structured_output_retries)
+        .with_config(research_model_config)
+    )
+    try:
+        raw_outline = await outline_model.ainvoke([HumanMessage(content=outline_prompt)])
+        outline_payload = _parse_json_response(getattr(raw_outline, "content", raw_outline))
+        outline_payload = _normalize_outline_payload(outline_payload)
+        outline_response = OutlineCollectionResult.model_validate(outline_payload)
+        if outline_response.outline:
+            outline_response.outline = _prepare_outline_for_storage(outline_response.outline)
+    except Exception as exc:
+        log_event(base_config, f"⚠️ 大纲解析失败：{exc}", logging.WARNING)
+        clarification_message = "未能解析章节大纲，请以列表形式重新描述每个章节的要求。"
+        return Command(
+            goto=END,
+            update={
+                "messages": [AIMessage(content=clarification_message)],
+                "outline_request_pending": {"type": "override", "value": True},
+                "outline_confirmation_pending": {"type": "override", "value": False},
+                "user_outline_draft": {"type": "override", "value": None},
+                "outline_last_user_message": {"type": "override", "value": user_reply},
+            },
+        )
+
+    if outline_response.needs_clarification or not outline_response.outline:
+        clarification_prompt = (outline_response.clarification_prompt or "").strip()
+        clarification_message = clarification_prompt or "请提供详细的章节结构（标题、内容要点、字数或格式要求）。"
+        log_event(base_config, "ℹ️ 请求用户补充章节结构信息")
+        return Command(
+            goto=END,
+            update={
+                "messages": [AIMessage(content=clarification_message)],
+                "outline_request_pending": {"type": "override", "value": True},
+                "outline_confirmation_pending": {"type": "override", "value": False},
+                "user_outline_draft": {"type": "override", "value": None},
+                "outline_last_user_message": {"type": "override", "value": user_reply},
+            },
+        )
+
+    outline = outline_response.outline
+    summary = _outline_to_summary(outline)
+    confirmation_template = (
+        custom_cfg.outline_confirmation_prompt
+        or get_prompt("outline_confirmation_prompt", base_config)
+    )
+    confirmation_message = confirmation_template.format(outline_summary=summary)
+    log_event(base_config, f"🧩 收集到用户大纲，共 {len(outline.sections)} 个章节")
+    return Command(
+        goto=END,
+            update={
+                "messages": [AIMessage(content=confirmation_message)],
+                "user_outline_draft": {"type": "override", "value": outline},
+                "outline_confirmation_pending": {"type": "override", "value": True},
+                "outline_request_pending": {"type": "override", "value": False},
+                "outline_last_user_message": {"type": "override", "value": user_reply},
+            },
+        )
+
+
+async def confirm_research_brief(state: AgentState, config: RunnableConfig) -> Command[Literal["write_research_brief", "__end__"]]:
+    base_config = Configuration.from_runnable_config(config)
+    custom_cfg = base_config.custom_outline
+    if not custom_cfg.enabled:
+        return Command(goto="write_research_brief")
+    require_confirmation = custom_cfg.require_research_brief_confirmation
+
+    research_model_config = get_model_config_for_init_chat_model(
+        base_config.research_model,
+        base_config.research_model_max_tokens,
+        config,
+        ["langsmith:nostream"],
+    )
+
+    if (
+        not require_confirmation
+        and state.get("research_brief_confirmation_pending")
+    ):
+        draft_brief = state.get("research_brief_draft") or ""
+        log_event(base_config, "✅ 自动确认研究摘要（无需用户确认）")
+        return Command(
+            goto="write_research_brief",
+            update={
+                "research_brief": draft_brief,
+                "research_brief_draft": {"type": "override", "value": None},
+                "research_brief_confirmation_pending": {"type": "override", "value": False},
+            },
+        )
+
+    if require_confirmation and state.get("research_brief_confirmation_pending"):
+        user_reply = _latest_human_text(state.get("messages", []))
+        if not user_reply:
+            reminder = "请确认研究摘要，若需调整请说明修改方向。"
+            return Command(
+                goto=END,
+                update={
+                    "messages": [AIMessage(content=reminder)],
+                    "research_brief_confirmation_pending": {"type": "override", "value": True},
+                },
+            )
+        confirmation_template = (
+            custom_cfg.research_brief_confirmation_check_prompt
+            or get_prompt("research_brief_confirmation_check_prompt", base_config)
+        )
+        draft_brief = state.get("research_brief_draft") or ""
+        confirmation_prompt = confirmation_template.format(
+            research_brief=draft_brief,
+            user_reply=user_reply,
+        )
+        confirmation_model = (
+            configurable_model
+            .with_retry(stop_after_attempt=base_config.max_structured_output_retries)
+            .with_config(research_model_config)
+        )
+        raw_confirmation = await confirmation_model.ainvoke([HumanMessage(content=confirmation_prompt)])
+        confirmation_payload = _parse_json_response(getattr(raw_confirmation, "content", raw_confirmation))
+        confirmation = ResearchBriefConfirmationResult.model_validate(confirmation_payload)
+        if confirmation.approved:
+            final_brief = confirmation.revised_brief or draft_brief
+            log_event(base_config, "✅ 用户已确认研究摘要")
+            return Command(
+                goto="write_research_brief",
+                update={
+                    "research_brief": final_brief,
+                    "research_brief_draft": {"type": "override", "value": None},
+                    "research_brief_confirmation_pending": {"type": "override", "value": False},
+                },
+            )
+        if confirmation.needs_follow_up:
+            follow_up = confirmation.follow_up_message or "请补充或修订研究摘要，以便继续研究。"
+            revised_brief = confirmation.revised_brief or draft_brief
+            log_event(base_config, f"ℹ️ 用户希望调整研究摘要：{follow_up}")
+            return Command(
+                goto=END,
+                update={
+                    "messages": [AIMessage(content=follow_up)],
+                    "research_brief_draft": {"type": "override", "value": revised_brief},
+                    "research_brief_confirmation_pending": {"type": "override", "value": True},
+                },
+            )
+        neutral_message = "请明确是否确认上述研究摘要，或指出需要修改的部分。"
+        return Command(
+            goto=END,
+            update={
+                "messages": [AIMessage(content=neutral_message)],
+                "research_brief_confirmation_pending": {"type": "override", "value": True},
+            },
+        )
+
+    if state.get("research_brief"):
+        return Command(goto="write_research_brief")
+
+    outline = _coerce_outline_plan(state.get("user_outline"))
+    outline_json = "[]"
+    if outline is not None:
+        outline_json = json.dumps(
+            outline.model_dump(mode="json"),
+            indent=2,
+            ensure_ascii=False,
+        )
+    generation_template = (
+        custom_cfg.research_brief_generation_prompt
+        or get_prompt("custom_research_brief_prompt", base_config)
+    )
+    generation_prompt = generation_template.format(
+        messages=get_buffer_string(state.get("messages", [])),
+        outline=outline_json,
+        date=get_today_str(),
+    )
+    brief_model = (
+        configurable_model.with_retry(stop_after_attempt=base_config.max_structured_output_retries)
+        .with_config(research_model_config)
+    )
+    draft_message = await brief_model.ainvoke([HumanMessage(content=generation_prompt)])
+    draft_brief = getattr(draft_message, "content", draft_message)
+    if isinstance(draft_brief, list):
+        draft_brief = "".join(str(part) for part in draft_brief)
+    draft_brief = str(draft_brief).strip()
+    log_event(base_config, f"📝 生成研究摘要草稿，长度 {len(draft_brief)} 字符")
+
+    if not require_confirmation:
+        log_event(base_config, "🔁 跳过研究摘要人工确认，直接进入研究阶段")
+        return Command(
+            goto="write_research_brief",
+            update={
+                "research_brief": draft_brief,
+                "research_brief_draft": {"type": "override", "value": None},
+                "research_brief_confirmation_pending": {"type": "override", "value": False},
+            },
+        )
+
+    confirmation_template = (
+        custom_cfg.research_brief_confirmation_prompt
+        or get_prompt("research_brief_confirmation_prompt", base_config)
+    )
+    confirmation_message = confirmation_template.format(research_brief=draft_brief)
+    return Command(
+        goto=END,
+        update={
+            "messages": [AIMessage(content=confirmation_message)],
+            "research_brief_draft": {"type": "override", "value": draft_brief},
+            "research_brief_confirmation_pending": {"type": "override", "value": True},
+        },
+    )
 
 
 async def write_research_brief(state: AgentState, config: RunnableConfig)-> Command[Literal["research_supervisor"]]:
     base_config = Configuration.from_runnable_config(config)
     configurable = base_config.for_node("write_research_brief")
+    custom_cfg = base_config.custom_outline
     research_model_config = get_model_config_for_init_chat_model(
         configurable.research_model,
         configurable.research_model_max_tokens,
@@ -1022,11 +1839,17 @@ async def write_research_brief(state: AgentState, config: RunnableConfig)-> Comm
             f"✅ write_research_brief 注入知识库上下文，长度 {len(knowledge_block)}",
         )
 
-    response = await research_model.ainvoke([
-        HumanMessage(
-            content=formatted_prompt
-        )
-    ])
+    use_existing_brief = custom_cfg.enabled and state.get("research_brief")
+    if not use_existing_brief:
+        response = await research_model.ainvoke([
+            HumanMessage(
+                content=formatted_prompt
+            )
+        ])
+        research_brief_text = response.research_brief
+    else:
+        research_brief_text = state.get("research_brief") or ""
+
     supervisor_messages: List = [
         SystemMessage(
             content=get_prompt("lead_researcher_prompt", configurable).format(
@@ -1034,14 +1857,14 @@ async def write_research_brief(state: AgentState, config: RunnableConfig)-> Comm
                 max_concurrent_research_units=configurable.max_concurrent_research_units,
             )
         ),
-        HumanMessage(content=response.research_brief),
+        HumanMessage(content=research_brief_text),
     ]
 
     supervisor_config = base_config.for_node("supervisor")
     supervisor_kb = await build_node_knowledge_block(
         base_config,
         "supervisor",
-        _truncate_text(response.research_brief, 800),
+        _truncate_text(research_brief_text, 800),
     )
     if supervisor_kb:
         supervisor_messages.append(
@@ -1053,10 +1876,11 @@ async def write_research_brief(state: AgentState, config: RunnableConfig)-> Comm
             supervisor_config,
             f"✅ supervisor 注入知识库上下文，长度 {len(supervisor_kb)}",
         )
+    research_brief_value = research_brief_text
     return Command(
         goto="research_supervisor", 
         update={
-            "research_brief": response.research_brief,
+            "research_brief": research_brief_value,
             "supervisor_messages": {
                 "type": "override",
                 "value": supervisor_messages,
@@ -1494,6 +2318,7 @@ async def final_report_generation(state: AgentState, config: RunnableConfig):
     cleared_state = {"notes": {"type": "override", "value": []}}
     research_brief = state.get("research_brief", "")
     messages_blob = get_buffer_string(state.get("messages", []))
+    structured_sources = _build_structured_sources(source_catalog)
 
     fallback_plan = _build_model_fallback_plan(configurable.final_report_model)
 
@@ -1517,16 +2342,23 @@ async def final_report_generation(state: AgentState, config: RunnableConfig):
                     sanitized_findings,
                     source_catalog,
                     model_name,
+                    state,
                 )
                 log_event(
                     configurable,
                     f"✅ Sectioned report generated using {model_name} ({reason}) attempt {attempt}",
                 )
-                return {
+                update_payload: dict[str, Any] = {
                     "final_report": normalized,
                     "messages": [AIMessage(content=normalized)],
                     **cleared_state,
                 }
+                if structured_sources:
+                    update_payload["sources"] = {
+                        "type": "override",
+                        "value": structured_sources,
+                    }
+                return update_payload
             except (OutlineGenerationError, SectionGenerationError, ReportSynthesisError) as exc:
                 log_event(
                     configurable,
@@ -1548,11 +2380,17 @@ async def final_report_generation(state: AgentState, config: RunnableConfig):
             fallback_plan,
         )
         log_event(configurable, "✅ Single-pass fallback succeeded")
-        return {
+        update_payload = {
             "final_report": normalized,
             "messages": [AIMessage(content=normalized)],
             **cleared_state,
         }
+        if structured_sources:
+            update_payload["sources"] = {
+                "type": "override",
+                "value": structured_sources,
+            }
+        return update_payload
     except ReportSynthesisError as exc:
         log_event(configurable, f"❌ Single-pass fallback failed: {exc}", logging.ERROR)
         return {
@@ -1563,11 +2401,14 @@ async def final_report_generation(state: AgentState, config: RunnableConfig):
 
 deep_researcher_builder = StateGraph(AgentState, config_schema=Configuration)
 deep_researcher_builder.add_node("clarify_with_user", clarify_with_user)
+deep_researcher_builder.add_node("collect_user_outline", collect_user_outline)
+deep_researcher_builder.add_node("confirm_research_brief", confirm_research_brief)
 deep_researcher_builder.add_node("write_research_brief", write_research_brief)
 deep_researcher_builder.add_node("research_supervisor", supervisor_subgraph)
 deep_researcher_builder.add_node("academic_supplement", academic_supplement)
 deep_researcher_builder.add_node("final_report_generation", final_report_generation)
 deep_researcher_builder.add_edge(START, "clarify_with_user")
+# Subsequent transitions are controlled via Command(goto=...) so the graph can pause for user input.
 deep_researcher_builder.add_edge("research_supervisor", "academic_supplement")
 deep_researcher_builder.add_edge("academic_supplement", "final_report_generation")
 deep_researcher_builder.add_edge("final_report_generation", END)

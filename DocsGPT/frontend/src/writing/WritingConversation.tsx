@@ -18,6 +18,8 @@ import {
   selectWritingConversation,
   setSelectedAgentId,
   setOpeningMessage,
+  setStatus,
+  abortWritingRun,
 } from './writingConversationSlice';
 import { AppDispatch } from '../store';
 import { selectToken } from '../preferences/preferenceSlice';
@@ -45,6 +47,10 @@ const WritingConversation = () => {
   const agentButtonRef = useRef<HTMLButtonElement | null>(null);
   const hasAppliedOpening = useRef(false);
   const [openingMessage, setOpeningMessageState] = useState<string | null>(null);
+  const handleStop = useCallback(() => {
+    abortWritingRun();
+    dispatch(setStatus('idle'));
+  }, [dispatch]);
 
   const fetchAgents = useCallback(async () => {
     if (!token) {
@@ -93,6 +99,10 @@ const WritingConversation = () => {
   useEffect(() => {
     void fetchAgents();
   }, [fetchAgents]);
+
+  useEffect(() => () => {
+    abortWritingRun();
+  }, []);
 
   useEffect(() => {
     if (!isAgentsPopupOpen) {
@@ -231,6 +241,8 @@ const WritingConversation = () => {
                 ) : null}
               </>
             }
+            onStop={status === 'loading' ? handleStop : null}
+            stopLabel={t('writing.stop', 'Stop')}
           />
         </div>
         {pendingClarification ? (

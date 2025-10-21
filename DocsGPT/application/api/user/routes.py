@@ -13,6 +13,7 @@ import tempfile
 import uuid  # UUID生成器
 import zipfile
 from functools import wraps
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple  # 类型提示
 
 from bson.binary import Binary, UuidRepresentation
@@ -57,16 +58,16 @@ from application.utils import (
     validate_required_fields,
 )
 from application.vectorstore.vector_creator import VectorCreator
-from application.storage.storage_creator import StorageCreator
-from langchain_community.vectorstores import FAISS
+from application.vectorstore.faiss import FaissStore
 from langchain_openai import OpenAIEmbeddings
 from open_deep_research.document_loader import DocumentLoader
 from open_deep_research.configuration import EmbeddingProvider
 from open_deep_research.configuration import Configuration as DummyConfig
-from application.vectorstore.base import EmbeddingsSingleton
+from application.vectorstore.base import EmbeddingsSingleton, BaseVectorStore
 from application.vectorstore.faiss import get_vectorstore
+from langchain_core.documents import Document as LCDocument
 
-_FALLBACK_VECTORSTORE_CACHE: Dict[str, FAISS] = {}
+_FALLBACK_VECTORSTORE_CACHE: Dict[str, BaseVectorStore] = {}
 
 
 def _build_fallback_embeddings():
@@ -89,7 +90,7 @@ def _build_fallback_embeddings():
         return None
 
 
-def _build_fallback_vectorstore(doc: dict) -> Optional[FAISS]:
+def _build_fallback_vectorstore(doc: dict) -> Optional[BaseVectorStore]:
     if not doc:
         return None
 
@@ -97,17 +98,32 @@ def _build_fallback_vectorstore(doc: dict) -> Optional[FAISS]:
     storage = StorageCreator.get_storage()
     base_dir = Path(getattr(storage, "base_dir", Path(".")))
     file_path = doc.get("file_path")
-    documents: List[Dict[str, Any]] = []
+    documents: List[LCDocument] = []
+
+    def _extend_from_path(relative_path: str) -> None:
+        full_path = base_dir / relative_path
+        try:
+            for chunk in loader.load_text_file(str(full_path)):
+                text = chunk.get("content") or ""
+                if not text.strip():
+                    continue
+                metadata = chunk.get("metadata") or {}
+                documents.append(LCDocument(page_content=text, metadata=metadata))
+        except Exception as exc:  # pragma: no cover - defensive
+            current_app.logger.warning(
+                "Failed loading fallback chunk %s for %s: %s",
+                relative_path,
+                doc.get("_id"),
+                exc,
+            )
 
     if file_path:
         try:
             if storage.is_directory(file_path):
                 for rel_path in storage.list_files(file_path):
-                    full_path = base_dir / rel_path
-                    documents.extend(loader.load_text_file(str(full_path)))
+                    _extend_from_path(rel_path)
             else:
-                full_path = base_dir / file_path
-                documents.extend(loader.load_text_file(str(full_path)))
+                _extend_from_path(file_path)
         except Exception as exc:  # pragma: no cover - defensive
             current_app.logger.warning(
                 "Failed loading fallback documents for %s: %s", doc.get("_id"), exc
@@ -117,17 +133,17 @@ def _build_fallback_vectorstore(doc: dict) -> Optional[FAISS]:
     if not documents:
         return None
 
-    embeddings = _build_fallback_embeddings()
-    if embeddings is None:
-        current_app.logger.error("No embeddings available for fallback vectorstore")
-        return None
-
-    texts = [d.get("content", "") for d in documents]
-    metadatas = [d.get("metadata", {}) for d in documents]
     try:
-        return FAISS.from_texts(texts, embeddings, metadatas=metadatas)
+        embeddings_key = os.getenv("EMBEDDINGS_KEY")
+        store = FaissStore(str(doc["_id"]), embeddings_key=embeddings_key, docs_init=documents)
+        store.save_local()
+        return store
     except Exception as exc:  # pragma: no cover - defensive
-        current_app.logger.error("Failed to create fallback vectorstore: %s", exc)
+        current_app.logger.error(
+            "Failed to create fallback vectorstore for %s: %s",
+            doc.get("_id"),
+            exc,
+        )
         return None
 
 storage = StorageCreator.get_storage()
@@ -145,6 +161,18 @@ users_collection = db["users"]
 user_logs_collection = db["user_logs"]
 user_tools_collection = db["user_tools"]
 attachments_collection = db["attachments"]
+
+
+class VectorStoreUnavailable(RuntimeError):
+    """Raised when a vector store cannot be loaded for the requested source."""
+
+    def __init__(self, source_id: str, original: Exception | None = None) -> None:
+        message = f"Vector store unavailable for source {source_id}"
+        if original:
+            message = f"{message}: {original}"
+        super().__init__(message)
+        self.source_id = source_id
+        self.original = original
 
 try:
     agents_collection.create_index(
@@ -264,7 +292,10 @@ def get_vector_store(source_id):
         doc = sources_collection.find_one({"_id": ObjectId(source_id)})
         fallback_store = _build_fallback_vectorstore(doc)
         if fallback_store is None:
-            raise
+            current_app.logger.error(
+                "Fallback vectorstore build failed for %s", source_id, exc_info=True
+            )
+            raise VectorStoreUnavailable(source_id, exc) from exc
         _FALLBACK_VECTORSTORE_CACHE[source_id] = fallback_store
         return fallback_store
 
@@ -3994,11 +4025,31 @@ class GetChunks(Resource):
             )
         try:
             store = get_vector_store(doc_id)
-            chunks = store.get_chunks()
+        except VectorStoreUnavailable as exc:
+            current_app.logger.error("Vector store unavailable: %s", exc, exc_info=True)
+            return make_response(
+                jsonify(
+                    {
+                        "page": page,
+                        "per_page": per_page,
+                        "total": 0,
+                        "chunks": [],
+                        "path": path if path else None,
+                        "search": search_term if search_term else None,
+                        "error": "vector_store_unavailable",
+                    }
+                ),
+                503,
+            )
+        try:
+            chunks = store.get_chunks() or []
 
             filtered_chunks = []
             for chunk in chunks:
-                metadata = chunk.get("metadata", {})
+                metadata = chunk.get("metadata")
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                text_value = chunk.get("text") or ""
 
                 # Filter by path if provided
 
@@ -4011,12 +4062,15 @@ class GetChunks(Resource):
                 # Filter by search term if provided
 
                 if search_term:
-                    text_match = search_term in chunk.get("text", "").lower()
+                    text_match = search_term in text_value.lower()
                     title_match = search_term in metadata.get("title", "").lower()
 
                     if not (text_match or title_match):
                         continue
-                filtered_chunks.append(chunk)
+                filtered_chunk = dict(chunk)
+                filtered_chunk["text"] = text_value
+                filtered_chunk["metadata"] = metadata
+                filtered_chunks.append(filtered_chunk)
 
             chunks = filtered_chunks
 
@@ -4086,6 +4140,13 @@ class AddChunk(Resource):
             )
         try:
             store = get_vector_store(doc_id)
+        except VectorStoreUnavailable as exc:
+            current_app.logger.error("Vector store unavailable: %s", exc, exc_info=True)
+            return make_response(
+                jsonify({"success": False, "message": "vector_store_unavailable"}),
+                503,
+            )
+        try:
             chunk_id = store.add_chunk(text, metadata)
             return make_response(
                 jsonify({"message": "Chunk added successfully", "chunk_id": chunk_id}),
@@ -4119,6 +4180,13 @@ class DeleteChunk(Resource):
             )
         try:
             store = get_vector_store(doc_id)
+        except VectorStoreUnavailable as exc:
+            current_app.logger.error("Vector store unavailable: %s", exc, exc_info=True)
+            return make_response(
+                jsonify({"success": False, "message": "vector_store_unavailable"}),
+                503,
+            )
+        try:
             deleted = store.delete_chunk(chunk_id)
             if deleted:
                 return make_response(
@@ -4186,6 +4254,13 @@ class UpdateChunk(Resource):
             )
         try:
             store = get_vector_store(doc_id)
+        except VectorStoreUnavailable as exc:
+            current_app.logger.error("Vector store unavailable: %s", exc, exc_info=True)
+            return make_response(
+                jsonify({"success": False, "message": "vector_store_unavailable"}),
+                503,
+            )
+        try:
 
             chunks = store.get_chunks()
             existing_chunk = next((c for c in chunks if c["doc_id"] == chunk_id), None)

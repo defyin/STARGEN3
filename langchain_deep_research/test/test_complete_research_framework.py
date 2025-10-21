@@ -12,6 +12,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
+import os
 
 import yaml
 from langchain_core.runnables import RunnableConfig
@@ -36,9 +37,53 @@ from open_deep_research.session_runner import (
     run_research_session,
 )
 from open_deep_research.rag_service import build_node_knowledge_block
+from open_deep_research.deep_researcher import _build_strict_outline
 
 DEFAULT_INSTANCE_ID = "gemini_forward_rag_complete"
 DEFAULT_TOPIC = "人工智能在教育领域的应用现状与发展前景"
+
+os.environ.setdefault("FORWARD_SEMANTIC_API_KEY", "test-forward-semantic-key")
+
+
+def test_instance_final_report_modes():
+    registry = InstanceRegistry()
+
+    free_instance = registry.get("gemini_forward_rag_complete")
+    strict_instance = registry.get("gemini_forward_rag_strict")
+    custom_instance = registry.get("gemini_forward_rag_custom")
+
+    free_config = Configuration.from_runnable_config(free_instance.build_config())
+    strict_config = Configuration.from_runnable_config(strict_instance.build_config())
+    custom_config = Configuration.from_runnable_config(custom_instance.build_config())
+
+    assert free_config.final_report_mode == "auto"
+    assert free_config.final_report_sections == []
+
+    assert strict_config.final_report_mode == "strict"
+    assert len(strict_config.final_report_sections) == 3
+    assert strict_config.final_report_sections[0].title == "研究背景与问题定义"
+    assert strict_config.final_report_sections[0].continuations
+
+    assert custom_config.final_report_mode == "auto"
+    assert custom_config.custom_outline.enabled is True
+    assert custom_config.custom_outline.max_outline_retries == 2
+    assert custom_config.custom_outline.require_research_brief_confirmation is True
+
+
+def test_build_strict_outline_from_configuration():
+    registry = InstanceRegistry()
+    strict_instance = registry.get("gemini_forward_rag_strict")
+    strict_config = Configuration.from_runnable_config(strict_instance.build_config())
+
+    outline = _build_strict_outline(strict_config)
+    assert outline is not None
+    assert len(outline.sections) == 3
+
+    intro_section = outline.sections[0]
+    assert intro_section.prompt_template is not None
+    assert intro_section.min_characters == 400
+    assert len(intro_section.continuations) == 1
+    assert intro_section.continuations[0].min_characters == 700
 
 
 class _MockGraph:

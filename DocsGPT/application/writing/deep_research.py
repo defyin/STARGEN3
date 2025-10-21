@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+import threading
 
 from open_deep_research.instances import InstanceRegistry
 from open_deep_research.session_runner import (
@@ -118,6 +119,7 @@ def run_session_sync(
     clarification_responses: Optional[Iterable[str]] = None,
     output_path: Optional[Path] = None,
     dotenv_path: Optional[Path] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> ResearchRunResult:
     """Execute a deep research session synchronously."""
 
@@ -133,6 +135,7 @@ def run_session_sync(
         clarification_responses=responses,
         output_path=output_path,
         dotenv_path=env_path,
+        cancel_event=cancel_event,
     )
     return _run_asyncio(coroutine)
 

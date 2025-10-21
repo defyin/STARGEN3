@@ -198,22 +198,37 @@ class FaissStore(BaseVectorStore):
         return self.docsearch.delete(*args, **kwargs)
 
     def assert_embedding_dimensions(self, embeddings):
-        """Check that the word embedding dimension of the docsearch index matches the dimension of the word embeddings used."""
-        if (
-            settings.EMBEDDINGS_NAME
-            == "huggingface_sentence-transformers/all-mpnet-base-v2"
-        ):
-            word_embedding_dimension = getattr(embeddings, "dimension", None)
-            if word_embedding_dimension is None:
-                raise AttributeError(
-                    "'dimension' attribute not found in embeddings instance."
-                )
+        """Check and, if necessary, realign FAISS index dimensionality with the embedding model."""
+        word_embedding_dimension = getattr(embeddings, "dimension", None)
+        if word_embedding_dimension is None:
+            # Some embeddings (e.g. API-only) do not expose dimension proactively.
+            return
 
-            docsearch_index_dimension = self.docsearch.index.d
-            if word_embedding_dimension != docsearch_index_dimension:
-                raise ValueError(
-                    f"Embedding dimension mismatch: embeddings.dimension ({word_embedding_dimension}) != docsearch index dimension ({docsearch_index_dimension})"
-                )
+        index_dimension = getattr(getattr(self.docsearch, "index", None), "d", None)
+        if index_dimension == word_embedding_dimension:
+            return
+
+        if index_dimension is None:
+            raise ValueError(
+                "FAISS index dimension unavailable; cannot validate embedding compatibility."
+            )
+
+        logger.warning(
+            "Embedding dimension mismatch detected for source %s: index=%s, embeddings=%s. "
+            "Attempting to rebuild FAISS index with current embeddings.",
+            self.source_id,
+            index_dimension,
+            word_embedding_dimension,
+        )
+        self._rebuild_index()
+        rebuilt_dimension = getattr(getattr(self.docsearch, "index", None), "d", None)
+
+        if rebuilt_dimension != word_embedding_dimension:
+            raise ValueError(
+                f"Embedding dimension mismatch persists after rebuild: "
+                f"embeddings.dimension ({word_embedding_dimension}) != "
+                f"docsearch index dimension ({rebuilt_dimension})"
+            )
 
     def get_chunks(self):
         chunks = []

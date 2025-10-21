@@ -46,6 +46,8 @@ type MessageInputProps = {
   autoFocus?: boolean;
   showAttachmentButton?: boolean;
   leftExtensions?: React.ReactNode;
+  onStop?: (() => void) | null;
+  stopLabel?: string;
 };
 
 // React组件：处理UI渲染和用户交互
@@ -57,6 +59,8 @@ export default function MessageInput({
   autoFocus = true,
   showAttachmentButton = true,
   leftExtensions,
+  onStop = null,
+  stopLabel,
 }: MessageInputProps) {
   const { t } = useTranslation();
   const [isDarkTheme] = useDarkTheme();
@@ -442,6 +446,16 @@ export default function MessageInput({
             )}
             {/* Additional badges can be added here in the future */}
           </div>
+
+          {loading && onStop ? (
+            <button
+              type="button"
+              onClick={onStop}
+              className="mr-2 flex h-7 items-center justify-center rounded-full border border-[#AAAAAA] px-3 text-xs font-medium text-[#5D5D5D] transition-colors hover:bg-gray-100 dark:border-[#757783] dark:text-gray-200 dark:hover:bg-[#2C2E3C] sm:h-9 sm:text-sm"
+            >
+              {stopLabel ?? t('conversation.stopGeneration', 'Stop')}
+            </button>
+          ) : null}
 
           <button
             onClick={loading ? undefined : handleSubmit}
