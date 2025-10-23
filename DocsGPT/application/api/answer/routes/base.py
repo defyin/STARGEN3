@@ -161,6 +161,7 @@ class BaseAnswerResource:
                     is_shared_usage=is_shared_usage,
                     shared_token=shared_token,
                     attachment_ids=attachment_ids,
+                    mode="chat",
                 )
             else:
                 conversation_id = None

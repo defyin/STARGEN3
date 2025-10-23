@@ -66,13 +66,16 @@ class ConversationService:
         is_shared_usage: bool = False,
         shared_token: Optional[str] = None,
         attachment_ids: Optional[List[str]] = None,
+        mode: Optional[str] = None,
     ) -> str:
         """Save or update a conversation in the database"""
         user_id = decoded_token.get("sub")
         if not user_id:
             raise ValueError("User ID not found in token")
         current_time = datetime.now(timezone.utc)
-        
+
+        mode_value = mode or (None if conversation_id else "chat")
+
         # clean up in sources array such that we save max 1k characters for text part
         for source in sources:
             if "text" in source and isinstance(source["text"], str):
@@ -81,6 +84,20 @@ class ConversationService:
         if conversation_id is not None and index is not None:
             # Update existing conversation with new query
 
+            update_fields = {
+                f"queries.{index}.prompt": question,
+                f"queries.{index}.response": response,
+                f"queries.{index}.thought": thought,
+                f"queries.{index}.sources": sources,
+                f"queries.{index}.tool_calls": tool_calls,
+                f"queries.{index}.timestamp": current_time,
+                f"queries.{index}.attachments": attachment_ids,
+            }
+            if mode_value:
+                update_fields["mode"] = mode_value
+            if agent_id:
+                update_fields["agent_id"] = agent_id
+
             result = self.conversations_collection.update_one(
                 {
                     "_id": ObjectId(conversation_id),
@@ -88,15 +105,7 @@ class ConversationService:
                     f"queries.{index}": {"$exists": True},
                 },
                 {
-                    "$set": {
-                        f"queries.{index}.prompt": question,
-                        f"queries.{index}.response": response,
-                        f"queries.{index}.thought": thought,
-                        f"queries.{index}.sources": sources,
-                        f"queries.{index}.tool_calls": tool_calls,
-                        f"queries.{index}.timestamp": current_time,
-                        f"queries.{index}.attachments": attachment_ids,
-                    }
+                    "$set": update_fields
                 },
             )
 
@@ -114,21 +123,30 @@ class ConversationService:
         elif conversation_id:
             # Append new message to existing conversation
 
+            update_document: Dict[str, Any] = {
+                "$push": {
+                    "queries": {
+                        "prompt": question,
+                        "response": response,
+                        "thought": thought,
+                        "sources": sources,
+                        "tool_calls": tool_calls,
+                        "timestamp": current_time,
+                        "attachments": attachment_ids,
+                    }
+                }
+            }
+            set_document: Dict[str, Any] = {}
+            if mode_value:
+                set_document["mode"] = mode_value
+            if agent_id:
+                set_document["agent_id"] = agent_id
+            if set_document:
+                update_document["$set"] = set_document
+
             result = self.conversations_collection.update_one(
                 {"_id": ObjectId(conversation_id), "user": user_id},
-                {
-                    "$push": {
-                        "queries": {
-                            "prompt": question,
-                            "response": response,
-                            "thought": thought,
-                            "sources": sources,
-                            "tool_calls": tool_calls,
-                            "timestamp": current_time,
-                            "attachments": attachment_ids,
-                        }
-                    }
-                },
+                update_document,
             )
 
             if result.matched_count == 0:
@@ -181,6 +199,9 @@ class ConversationService:
                     }
                 ],
             }
+            conversation_data["mode"] = mode_value or "chat"
+            if agent_id:
+                conversation_data["agent_id"] = agent_id
 
             if api_key:
                 if agent_id:

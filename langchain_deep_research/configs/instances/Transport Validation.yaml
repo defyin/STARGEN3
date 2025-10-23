@@ -1,6 +1,6 @@
-id: gemini_forward_rag_strict
-display_name: 完整研究框架（Gemini Forward RAG · 严控章节）
-description: 采用严格章节模版输出的实例，保持与完整框架一致的检索与研究能力。
+id: Transport Validation
+display_name: 运输验证
+description: 运输验证的调查写作
 tags:
   - gemini
   - proxy

@@ -13,6 +13,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { Agent } from './agents/types';
 import conversationService from './api/services/conversationService';
 import userService from './api/services/userService';
+import writingService from './api/services/writingService';
 import Add from './assets/add.svg';
 import StargenDot from './assets/stargen-dot.svg';
 import Expand from './assets/expand.svg';
@@ -31,6 +32,11 @@ import {
   setConversation,
   updateConversationId,
 } from './conversation/conversationSlice';
+import {
+  clearWritingHistory,
+  hydrateFromHistory as hydrateWritingFromHistory,
+  setSelectedAgentId as setWritingSelectedAgentId,
+} from './writing/writingConversationSlice';
 import ConversationTile from './conversation/ConversationTile';
 import { useDarkTheme, useMediaQuery } from './hooks';
 import useDefaultDocument from './hooks/useDefaultDocument';
@@ -90,6 +96,7 @@ export default function Navigation({ navOpen, setNavOpen }: NavigationProps) {
   const [uploadModalState, setUploadModalState] =
     useState<ActiveState>('INACTIVE');
   const [recentAgents, setRecentAgents] = useState<Agent[]>([]);
+  const [writingAgentIds, setWritingAgentIds] = useState<string[]>([]);
 
   const navRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -168,6 +175,37 @@ export default function Navigation({ navOpen, setNavOpen }: NavigationProps) {
   }, [agents, sharedAgents, token, isAdmin]);
 
   useEffect(() => {
+    let cancelled = false;
+    const loadWritingAgents = async () => {
+      if (!token) {
+        setWritingAgentIds([]);
+        return;
+      }
+      try {
+        const response = await writingService.getAgents(token);
+        if (!response.ok) {
+          if (!cancelled) {
+            setWritingAgentIds([]);
+          }
+          return;
+        }
+        const data: Array<{ id: string }> = await response.json();
+        if (!cancelled) {
+          setWritingAgentIds(data.map((agent) => agent.id));
+        }
+      } catch (_error) {
+        if (!cancelled) {
+          setWritingAgentIds([]);
+        }
+      }
+    };
+    void loadWritingAgents();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  useEffect(() => {
     if (!conversations?.data) fetchConversations();
     if (queries.length === 0) resetConversation();
   }, [conversations?.data, dispatch]);
@@ -215,6 +253,7 @@ export default function Navigation({ navOpen, setNavOpen }: NavigationProps) {
   const handleConversationClick = async (index: string) => {
     try {
       dispatch(setSelectedAgent(null));
+      dispatch(clearWritingHistory());
 
       const response = await conversationService.getConversation(index, token);
       if (!response.ok) {
@@ -225,38 +264,80 @@ export default function Navigation({ navOpen, setNavOpen }: NavigationProps) {
       const data = await response.json();
       if (!data) return;
 
-      dispatch(setConversation(data.queries));
-      dispatch(updateConversationId({ query: { conversationId: index } }));
+      const conversationPayload = data.queries ?? [];
 
-      if (!data.agent_id) {
-        navigate('/');
-        return;
+      let effectiveWritingAgentIds = writingAgentIds;
+      let isWritingConversation =
+        data.mode === 'writing' ||
+        (data.agent_id && effectiveWritingAgentIds.includes(data.agent_id));
+
+      if (
+        !isWritingConversation &&
+        data.agent_id &&
+        token &&
+        writingAgentIds.length === 0
+      ) {
+        try {
+          const response = await writingService.getAgents(token);
+          if (response.ok) {
+            const agentsList: Array<{ id: string }> = await response.json();
+            effectiveWritingAgentIds = agentsList.map((agent) => agent.id);
+            setWritingAgentIds(effectiveWritingAgentIds);
+            isWritingConversation = effectiveWritingAgentIds.includes(
+              data.agent_id,
+            );
+          }
+        } catch (_error) {
+          // ignore - fallback handled below
+        }
       }
 
-      let agent: Agent;
-      if (data.is_shared_usage) {
-        const sharedResponse = await userService.getSharedAgent(
-          data.shared_token,
-          token,
+      if (isWritingConversation) {
+        dispatch(
+          hydrateWritingFromHistory({
+            conversationId: data._id ?? index,
+            queries: conversationPayload,
+          }),
         );
-        if (!sharedResponse.ok) {
-          navigate('/');
-          return;
-        }
-        agent = await sharedResponse.json();
-        navigate(`/agents/shared/${agent.shared_token}`);
+        dispatch(setWritingSelectedAgentId(data.agent_id ?? null));
+        navigate('/writing');
       } else {
-        const agentResponse = await userService.getAgent(data.agent_id, token);
-        if (!agentResponse.ok) {
+        dispatch(setConversation(conversationPayload));
+        dispatch(updateConversationId({ query: { conversationId: index } }));
+
+        if (!data.agent_id) {
           navigate('/');
           return;
         }
-        agent = await agentResponse.json();
-        if (agent.shared_token) {
+
+        let agent: Agent;
+        if (data.is_shared_usage) {
+          const sharedResponse = await userService.getSharedAgent(
+            data.shared_token,
+            token,
+          );
+          if (!sharedResponse.ok) {
+            navigate('/');
+            return;
+          }
+          agent = await sharedResponse.json();
           navigate(`/agents/shared/${agent.shared_token}`);
         } else {
-          await Promise.resolve(dispatch(setSelectedAgent(agent)));
-          navigate('/');
+          const agentResponse = await userService.getAgent(
+            data.agent_id,
+            token,
+          );
+          if (!agentResponse.ok) {
+            navigate('/');
+            return;
+          }
+          agent = await agentResponse.json();
+          if (agent.shared_token) {
+            navigate(`/agents/shared/${agent.shared_token}`);
+          } else {
+            await Promise.resolve(dispatch(setSelectedAgent(agent)));
+            navigate('/');
+          }
         }
       }
     } catch (error) {

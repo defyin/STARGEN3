@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 import sys
 from copy import deepcopy
+import logging
+import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Optional
 
@@ -15,6 +17,8 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.append(str(_PROJECT_ROOT))
 
 from Instant.instance_base import ResearchInstance
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _resolve_instance_root() -> Path:
@@ -32,6 +36,14 @@ def _resolve_instance_root() -> Path:
 
 _DEFAULT_INSTANCE_ROOT = _resolve_instance_root()
 _ENV_PATTERN_START = "${"
+
+
+def _slugify(value: str) -> str:
+    stripped = value.strip()
+    if not stripped:
+        return "instance"
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", stripped).strip("-").lower()
+    return slug or "instance"
 
 
 class PromptSpec(BaseModel):
@@ -139,8 +151,25 @@ class InstanceRegistry:
                 data = yaml.safe_load(handle) or {}
             if not isinstance(data, dict):
                 raise RuntimeError(f"YAML file {path} must define a mapping at the top level")
-            instance_id = str(data.get("id") or path.stem)
-            data.setdefault("id", instance_id)
+            declared_id = str(data.get("id") or path.stem)
+            instance_id = declared_id
+            if instance_id in self._raw_specs:
+                base_candidate = _slugify(path.stem) or "instance"
+                candidate = base_candidate
+                suffix = 1
+                while candidate in self._raw_specs:
+                    suffix += 1
+                    candidate = f"{base_candidate}-{suffix}"
+                _LOGGER.warning(
+                    "Duplicate instance id '%s' found in %s; using fallback id '%s'",
+                    declared_id,
+                    path,
+                    candidate,
+                )
+                instance_id = candidate
+                data["id"] = instance_id
+            else:
+                data.setdefault("id", instance_id)
             data.setdefault("tags", [])
             self._raw_specs[instance_id] = data
             self._paths[instance_id] = path

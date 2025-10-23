@@ -20,6 +20,7 @@ export type InputProps = {
   className?: string;
   children?: React.ReactElement;
   labelBgClassName?: string;
+  disabled?: boolean;
   onChange: (
     e: React.ChangeEvent<HTMLTextAreaElement | HTMLInputElement>,
   ) => void;

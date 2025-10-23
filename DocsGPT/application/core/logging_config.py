@@ -19,10 +19,14 @@ def setup_logging():
                 "class": "logging.StreamHandler",
                 "stream": "ext://sys.stdout",
                 "formatter": "default",
+            },
+            "buffer": {
+                "class": "application.core.logging_buffer.InMemoryLogHandler",
+                "formatter": "default",
             }
         },
         'root': {
             'level': 'INFO',
-            'handlers': ['console'],
+            'handlers': ['console', 'buffer'],
         },
     })

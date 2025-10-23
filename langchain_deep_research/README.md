@@ -54,6 +54,12 @@ Open Deep Research offers extensive configuration options to customize the resea
 - Use `from open_deep_research.instances import load_instance` to fetch a preset and obtain its runnable config (e.g. `load_instance("gemini_forward_rag").build_config()`). Common presets include `academic_research`, `chinese_patent`, `gemini_forward_rag`, and the extended `gemini_forward_rag_complete` for full-pipeline runs.
 - Sensitive values (API keys, service URLs) stay in `.env`; reference them in YAML via `${ENV_NAME}` or `env:ENV_NAME` placeholders.
 - Create new agents by copying an existing YAML, adjusting prompts and overrides, and reloading—no Python edits required.
+- Agent identifiers (`id`) must be unique. If you omit the field, or copy a template without changing it, the loader now falls back to a slug based on the file name (e.g. `my-new-agent.yaml` → `my-new-agent`). This ensures every YAML you drop into `configs/instances/` appears automatically in the `/writing` workspace after a backend restart.
+- Recommended workflow for adding a preset:
+  1. Copy one of the existing `gemini_forward_rag_*.yaml` files.
+  2. Update `display_name`, `description`, and the `prompt`/`config` sections.
+  3. Either supply a new `id`, or rely on the automatic slug (matching the file name).
+  4. Restart the backend (or hot-reload) and refresh the UI—the agent picker lists the new preset instantly.
 
 #### General Settings
 

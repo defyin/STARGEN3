@@ -165,6 +165,7 @@ class WritingMessageResource(Resource):
             decoded_token=decoded_token,
             agent_id=agent_id,
             attachment_ids=None,
+            mode="writing",
         )
 
         conversation_summary = {
@@ -411,6 +412,7 @@ def _save_conversation_entry(
             decoded_token=decoded_token,
             agent_id=context.agent_id,
             attachment_ids=None,
+            mode="writing",
         )
     except Exception as exc:  # pragma: no cover - defensive guard
         _STREAM_LOGGER.exception("Failed to persist writing conversation", exc_info=exc)

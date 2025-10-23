@@ -26,6 +26,7 @@ from application.api.internal.routes import internal  # noqa: E402  # 内部API�
 from application.api.user.routes import user  # noqa: E402  # 用户API蓝图
 from application.api.connector.routes import connector  # noqa: E402  # 连接器API蓝图
 from application.api.writing.routes import writing_blueprint  # noqa: E402  # 写作工作区API蓝图
+from application.api.ops.routes import ops_blueprint  # noqa: E402  # 运维API蓝图
 from application.celery_init import celery  # noqa: E402  # Celery异步任务队列
 from application.core.settings import settings  # noqa: E402  # 应用配置设置
 from application.security.user_service import (  # noqa: E402
@@ -51,6 +52,7 @@ app.register_blueprint(answer)  # 注册问答相关API路由
 app.register_blueprint(internal)  # 注册内部API路由
 app.register_blueprint(connector)  # 注册连接器API路由
 app.register_blueprint(writing_blueprint)  # 注册写作工作区API路由
+app.register_blueprint(ops_blueprint)  # 注册运维API路由
 
 # 配置Flask应用参数
 app.config.update(

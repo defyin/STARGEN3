@@ -1,11 +1,11 @@
-id: gemini_forward_rag_analysis
-display_name: 完整研究框架（Gemini Forward RAG · 分析版）
-description: 面向深入分析测试的实例，沿用完整框架配置与检索能力。
+id: Clinical Evaluation Report
+display_name: 临床评价报告
+description: 临床评价是载荷最重的智能体，等待时间较长，30min起
 tags:
   - gemini
   - proxy
   - rag
-  - analysis
+  - strict
 prompt:
   system: ""
   sections: []
@@ -118,6 +118,81 @@ config:
     academic_max_queries: 2
     academic_pipeline_max_runs: 2
     academic_batch_size: 40
+  final_report:
+    mode: strict
+    sections:
+      - key: intro
+        title: 研究背景与问题定义
+        objectives: 梳理研究主题的宏观背景、用户诉求与研究范围界定。
+        min_characters: 400
+        prompt: |-
+          你正在撰写研究报告的《研究背景与问题定义》章节。
+
+          任务要求：
+          - 结合以下研究简述与上下文信息，概括研究主题的背景、核心动因以及需要解决的关键问题。
+          - 明确研究范围、时间或空间界定，指出需要重点关注的细分领域或人群。
+          - 若已有来自知识库或外部检索的定量数据，请挑选最能代表趋势的指标并说明来源编号。
+
+          可用信息：
+          - 用户研究简述：{research_brief}
+          - 对话上下文：{messages}
+          - 已整理的研究结论草稿：{findings}
+          - 可引用来源（含RAG与外部检索）：{source_catalog}
+
+          写作要求：
+          - 全文采用标准中文学术表达，不出现AI或自我引用。
+          - 合理使用小标题或段落结构，突出背景 -> 问题 -> 范围的逻辑。
+          - 在段落中按需引用来源编号，例如[1]或[KB1]。
+        continuations:
+          - prompt: |-
+              继续扩展《研究背景与问题定义》章节，补充尚未覆盖的背景事实、关键时间节点或行业宏观趋势。
+              请重点检查是否已充分解释研究动因与限定条件。
+
+              当前章节内容：
+              {existing_content}
+
+              研究简述：{research_brief}
+              参考资料：{source_catalog}
+            min_characters: 700
+      - key: findings
+        title: 核心发现与证据
+        objectives: 汇总最重要的研究结论，并为每个结论匹配对应证据或来源。
+        min_characters: 800
+        prompt: |-
+          请撰写《核心发现与证据》章节。
+
+          任务要求：
+          - 逐条列出最关键的研究发现，每条结论都要解释其含义与价值。
+          - 为每条结论匹配至少一个明确来源，引用格式需符合[1]/[KB1]规范。
+          - 对同一来源可以多次引用，但避免在无关内容中堆叠引用。
+          - 如果存在数据或案例，需指出时间、地区与数据口径。
+
+          可用信息：
+          - 用户研究简述：{research_brief}
+          - 已获取的研究笔记：{findings}
+          - 来源目录：{source_catalog}
+          - 已完成章节：{written_sections}
+
+          表达风格：
+          - 每个结论建议以小标题或加粗句引导，后续段落详述证据与推理。
+          - 如来源为内部知识库，请在正文中注明其适用性或局限性。
+      - key: recommendations
+        title: 建议与后续行动
+        objectives: 将研究结论转换为可执行的对策、风险提示及后续规划。
+        min_characters: 400
+        prompt: |-
+          现在撰写《建议与后续行动》章节。
+
+          参考信息：
+          - 用户研究简述：{research_brief}
+          - 核心结论章节：{written_sections}
+          - 可引用来源列表：{source_catalog}
+
+          写作要点：
+          - 将建议分为短期（0-3个月）、中期（3-12个月）与长期（12个月以上）三个层级。
+          - 每条建议需明确执行主体、资源要求或依赖条件，并引用支持该建议的来源。
+          - 指出潜在风险、监测指标与需要进一步研究的问题。
+          - 使用条列式或分段式结构提升可执行性。
   extra:
     output_filename: complete_research_framework_result.md
     summary:
@@ -126,7 +201,7 @@ config:
       - Forward Semantic: 已启用
       - Forward Semantic最大条数: 300
       - 搜索API: tavily
-      - 实例模式: 深度分析流程验证
+      - 实例模式: 严控章节模版
   prompts:
     clarify_with_user_instructions: |-
 

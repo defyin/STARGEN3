@@ -88,6 +88,14 @@ const endpoints = {
     MESSAGE: '/api/writing/messages',
     STREAM: '/api/writing/stream',
   },
+  OPS: {
+    ENV: '/api/ops/env',
+    INSTANCES: '/api/ops/instances',
+    INSTANCE: (filename: string) =>
+      `/api/ops/instances/${encodeURIComponent(filename)}`,
+    RESTART: '/api/ops/restart',
+    LOGS: '/api/ops/logs',
+  },
 };
 
 export default endpoints;

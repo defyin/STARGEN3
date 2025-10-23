@@ -11,7 +11,6 @@ import RobotIcon from '../assets/robot.svg';
 import AgentSelectPopup from '../components/AgentSelectPopup';
 import MessageInput from '../components/MessageInput';
 import ConversationMessages from '../conversation/ConversationMessages';
-import SharedAgentCard from '../agents/SharedAgentCard';
 import type { Agent } from '../agents/types';
 import {
   sendWritingMessage,
@@ -36,7 +35,7 @@ const WritingConversation = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch<AppDispatch>();
 
-  const { queries, status, selectedAgentId, pendingClarification } = useSelector(
+  const { queries, status, selectedAgentId } = useSelector(
     selectWritingConversation,
   );
   const token = useSelector(selectToken);
@@ -199,13 +198,6 @@ const WritingConversation = () => {
         queries={queries}
         status={status}
         showHeroOnEmpty={false}
-        headerContent={
-          selectedAgent ? (
-            <div className="flex w-full items-center justify-center py-4">
-              <SharedAgentCard agent={selectedAgent} />
-            </div>
-          ) : undefined
-        }
       />
 
       <div className="bg-opacity-0 z-3 flex h-auto w-full max-w-[1300px] flex-col items-end self-center rounded-2xl py-1 md:w-9/12 lg:w-8/12 xl:w-8/12 2xl:w-6/12">
@@ -245,15 +237,6 @@ const WritingConversation = () => {
             stopLabel={t('writing.stop', 'Stop')}
           />
         </div>
-        {pendingClarification ? (
-          <p className="mt-2 w-full text-left text-xs text-gray-500 dark:text-gray-400">
-            {t('writing.pendingClarificationNotice', {
-              defaultValue: '需要澄清：{{question}}',
-              question: pendingClarification.question,
-            })}
-          </p>
-        ) : null}
-
         <p className="text-gray-4000 dark:text-sonic-silver hidden w-screen self-center bg-transparent py-2 text-center text-xs md:inline md:w-full">
           {t('tagline')}
         </p>

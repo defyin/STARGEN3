@@ -14,7 +14,6 @@ import { useTranslation } from 'react-i18next';
 
 import { Agent } from '../agents/types';
 import RobotIcon from '../assets/robot.svg';
-import CheckIcon from '../assets/checkmark.svg';
 import Input from './Input';
 
 interface AgentSelectPopupProps {
@@ -148,40 +147,61 @@ export default function AgentSelectPopup({
             labelBgClassName="bg-lotion dark:bg-charleston-green-2"
           />
         </div>
-        <div className="dark:border-dim-gray mx-4 mb-3 grow overflow-y-auto rounded-md border border-[#D9D9D9]">
+        <div className="dark:border-dim-gray mx-4 mb-3 grow rounded-md border border-[#D9D9D9]">
           {filteredAgents.length === 0 ? (
             <p className="p-4 text-center text-sm text-gray-500 dark:text-gray-300">
               {t('writing.noAgents', 'No agents available')}
             </p>
           ) : (
-            filteredAgents.map((agent) => {
-              const isSelected = selectedAgentId === agent.id;
-              return (
-                <button
-                  key={agent.id}
-                  type="button"
-                  className="flex w-full items-start gap-3 border-b border-[#D9D9D9] px-4 py-3 text-left text-sm last:border-b-0 hover:bg-gray-100 dark:border-[#2F3142] dark:hover:bg-[#2C2E3C]"
-                  onClick={() => onSelect(agent)}
-                >
-                  <img src={RobotIcon} alt="Agent" className="mt-0.5 h-5 w-5" />
-                  <div className="flex-1 overflow-hidden">
-                    <p className="truncate font-medium text-[#2D2D2D] dark:text-[#E5E7F1]">
-                      {agent.name}
-                    </p>
-                    {agent.description ? (
-                      <p className="mt-1 line-clamp-2 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                        {agent.description}
-                      </p>
-                    ) : null}
-                  </div>
-                  <span className="flex h-4 w-4 items-center justify-center rounded-xs border-2 border-[#C6C6C6] p-[0.5px] dark:border-[#757783]">
-                    {isSelected ? (
-                      <img src={CheckIcon} alt="Selected" className="h-3 w-3" />
-                    ) : null}
-                  </span>
-                </button>
-              );
-            })
+            <div className="max-h-[360px] overflow-y-auto pr-1 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-400/70 hover:[&::-webkit-scrollbar-thumb]:bg-gray-500 dark:[&::-webkit-scrollbar-thumb]:bg-[#4B4D63] dark:hover:[&::-webkit-scrollbar-thumb]:bg-[#6E7090] [&::-webkit-scrollbar-track]:bg-transparent">
+              {filteredAgents.map((agent) => {
+                const isSelected = selectedAgentId === agent.id;
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={isSelected}
+                    className="dark:border-[#2F3142] dark:hover:bg-[#2C2E3C] flex w-full items-center justify-between gap-4 border-b border-[#D9D9D9] px-4 py-4 text-left text-sm transition-colors last:border-b-0 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70"
+                    onClick={() => onSelect(agent)}
+                  >
+                    <div className="flex flex-1 items-start gap-3 overflow-hidden">
+                      <img
+                        src={RobotIcon}
+                        alt="Agent"
+                        className="mt-1 h-6 w-6 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-[#2D2D2D] dark:text-[#E5E7F1]">
+                          {agent.name}
+                        </p>
+                        {agent.description ? (
+                          <p className="mt-1 max-h-16 overflow-y-auto pr-1 text-xs leading-relaxed text-[#6B7280] dark:text-[#9CA3AF] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-[#4B4D63] [&::-webkit-scrollbar-track]:bg-transparent">
+                            {agent.description}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div
+                      className={`flex h-6 w-11 shrink-0 items-center rounded-full border-2 px-1 transition-all duration-200 ${
+                        isSelected
+                          ? 'justify-end border-[#6D5DD3] bg-[#6D5DD3]/30 dark:border-[#9EA1FF]'
+                          : 'justify-start border-[#C6C6C6] bg-white dark:border-[#757783] dark:bg-transparent'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <span
+                        className={`h-4 w-4 rounded-full transition-colors duration-200 ${
+                          isSelected
+                            ? 'bg-[#6D5DD3] shadow-[0_0_0_4px_rgba(109,93,211,0.15)] dark:bg-[#9EA1FF]'
+                            : 'bg-[#C6C6C6] dark:bg-[#757783]'
+                        }`}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
         <div className="flex items-center justify-between px-4 py-3 md:px-6">

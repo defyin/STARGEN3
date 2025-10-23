@@ -1,6 +1,6 @@
-id: gemini_forward_rag_custom
-display_name: 自定义章节
-description: 用户自定义章节结构与写作要求的研究实例，保留完整RAG与Forward Semantic流程。
+id: custom_outline_init
+display_name: 自定义章节原体
+description: 由您定义怎么写文章，AI来组织语言和执行调研
 tags:
 - gemini
 - proxy

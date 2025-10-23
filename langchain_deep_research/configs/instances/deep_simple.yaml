@@ -1,11 +1,11 @@
-id: gemini_forward_rag_execution
-display_name: 完整研究框架（Gemini Forward RAG · 执行版）
-description: 聚焦执行建议与落地校验的实例，沿用完整框架配置能力。
+id: deep_simple
+display_name: 深度精简原体
+description: 最小化的调研文章，只搜索WEB，不开学术
 tags:
   - gemini
   - proxy
   - rag
-  - execution
+  - overview
 prompt:
   system: ""
   sections: []
@@ -126,7 +126,7 @@ config:
       - Forward Semantic: 已启用
       - Forward Semantic最大条数: 300
       - 搜索API: tavily
-      - 实例模式: 执行落地强化
+      - 实例模式: 快速概览与验收
   prompts:
     clarify_with_user_instructions: |-
 

@@ -23,6 +23,7 @@ const Input = ({
   textSize = 'medium',
   children,
   labelBgClassName = 'bg-white dark:bg-raisin-black',
+  disabled = false,
   onChange,
   onPaste,
   onKeyDown,
@@ -61,6 +62,7 @@ const Input = ({
         onPaste={onPaste}
         onKeyDown={onKeyDown}
         required={required}
+        disabled={disabled}
       >
         {children}
       </input>

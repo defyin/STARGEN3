@@ -34,7 +34,7 @@ import General from './General';
 import Logs from './Logs';
 import Tools from './Tools';
 import Users from './Users';
-import Widgets from './Widgets';
+import RealTimeOps from './RealTimeOps';
 
 // React组件：处理UI渲染和用户交互
 export default function Settings() {
@@ -42,9 +42,6 @@ export default function Settings() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const [widgetScreenshot, setWidgetScreenshot] = React.useState<File | null>(
-    null,
-  );
 
   const getActiveTabFromPath = () => {
     const path = location.pathname;
@@ -55,7 +52,8 @@ export default function Settings() {
     if (path.includes('/settings/tools')) return t('settings.tools.label');
     if (path.includes('/settings/users'))
       return t('settings.users.label', 'Users');
-    if (path.includes('/settings/widgets')) return 'Widgets';
+    if (path.includes('/settings/widgets'))
+      return t('settings.ops.label', '实时运维');
     return t('settings.general.label');
   };
 
@@ -71,7 +69,8 @@ export default function Settings() {
     else if (tab === t('settings.tools.label')) navigate('/settings/tools');
     else if (tab === t('settings.users.label', 'Users'))
       navigate('/settings/users');
-    else if (tab === 'Widgets') navigate('/settings/widgets');
+    else if (tab === t('settings.ops.label', '实时运维'))
+      navigate('/settings/widgets');
   };
 
   React.useEffect(() => {
@@ -88,10 +87,6 @@ export default function Settings() {
   const paginatedDocuments = useSelector(selectPaginatedDocuments);
   const role = useSelector(selectUserRole);
   const isAdmin = role === 'admin';
-  const updateWidgetScreenshot = (screenshot: File | null) => {
-    setWidgetScreenshot(screenshot);
-  };
-
   const updateDocumentsList = (documents: Doc[], index: number) => [
     ...documents.slice(0, index),
     ...documents.slice(index + 1),
@@ -125,7 +120,7 @@ export default function Settings() {
     t('settings.analytics.label'),
     t('settings.logs.label'),
     t('settings.tools.label'),
-    'Widgets',
+    t('settings.ops.label', '实时运维'),
     t('settings.users.label', 'Users'),
   ];
 
@@ -154,15 +149,7 @@ export default function Settings() {
         <Route path="logs" element={<Logs />} />
         <Route path="tools" element={<Tools />} />
         <Route path="users" element={<Users />} />
-        <Route
-          path="widgets"
-          element={
-            <Widgets
-              widgetScreenshot={widgetScreenshot}
-              onWidgetScreenshotChange={updateWidgetScreenshot}
-            />
-          }
-        />
+        <Route path="widgets" element={<RealTimeOps />} />
         <Route path="*" element={<Navigate to="/settings" replace />} />
       </Routes>
     </div>
