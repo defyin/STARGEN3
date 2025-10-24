@@ -229,6 +229,7 @@ def _outline_to_report_sections(
         ]
         sections.append(
             ReportOutlineSection(
+                key=spec.key or "",
                 title=spec.title or spec.key or "未命名章节",
                 objectives=spec.instructions or "",
                 required_source_ids=[],
@@ -1098,6 +1099,173 @@ def _sanitize_findings(findings: str, source_catalog: SourceCatalog) -> str:
     return sanitized
 
 
+def _filter_findings_by_required_sources(findings: str, required_ids: list[str]) -> str:
+    """Return only the portions of findings that match the required source identifiers."""
+
+    if not findings or not required_ids:
+        return findings
+
+    normalized_ids: set[str] = set()
+    for identifier in required_ids:
+        token = (identifier or "").strip()
+        if not token or token.lower() == "none":
+            continue
+        token = token.strip("[]")
+        token = re.sub(r"[^0-9a-zA-Z]", "", token).upper()
+        if not token:
+            continue
+        if token.startswith("KB"):
+            normalized_ids.add(token)
+        elif token.isdigit():
+            normalized_ids.add(token)
+        else:
+            # Allow identifiers like "KB01" or "SOURCE1"
+            digits = re.findall(r"\d+", token)
+            if token.startswith("KB") and digits:
+                normalized_ids.add(f"KB{int(digits[0])}")
+            elif digits and token.lower().startswith("SOURCE"):
+                normalized_ids.add(str(int(digits[0])))
+
+    if not normalized_ids:
+        return findings
+
+    numeric_ids = {item for item in normalized_ids if item.isdigit()}
+    kb_ids = {item for item in normalized_ids if item.startswith("KB")}
+
+    selected_segments: list[tuple[int, str]] = []
+    seen_offsets: set[int] = set()
+
+    if numeric_ids:
+        source_block_pattern = re.compile(
+            r"(--- SOURCE (?P<num>\d+):.*?)(?=(?:\n--- SOURCE \d+:)|\Z)",
+            re.DOTALL,
+        )
+        for match in source_block_pattern.finditer(findings):
+            source_num = match.group("num")
+            if source_num in numeric_ids:
+                segment = match.group(1).strip()
+                if segment and match.start(1) not in seen_offsets:
+                    selected_segments.append((match.start(1), segment))
+                    seen_offsets.add(match.start(1))
+
+    if kb_ids:
+        paragraph_pattern = re.compile(r"(?:^|\n\n)(.*?)(?=\n\n|\Z)", re.DOTALL)
+        for match in paragraph_pattern.finditer(findings):
+            segment = match.group(1).strip()
+            if not segment:
+                continue
+            detected = {
+                f"KB{int(num)}"
+                for num in re.findall(r"KB\s*(\d+)", segment, flags=re.IGNORECASE)
+            }
+            if detected.intersection(kb_ids):
+                offset = match.start(1)
+                if offset not in seen_offsets:
+                    selected_segments.append((offset, segment))
+                    seen_offsets.add(offset)
+
+    if not selected_segments:
+        return findings
+
+    selected_segments.sort(key=lambda item: item[0])
+    return "\n\n".join(segment for _, segment in selected_segments)
+
+
+def _build_section_source_text(
+    required_ids: list[str],
+    source_catalog: SourceCatalog,
+    default_text: str,
+) -> str:
+    """Return a condensed source catalog containing only the requested identifiers."""
+
+    if not required_ids:
+        return default_text
+
+    normalized_ids: list[str] = []
+    for raw in required_ids:
+        token = str(raw or "").strip()
+        if not token:
+            continue
+        token = token.strip("[]").strip()
+        if not token:
+            continue
+        normalized_ids.append(token.upper())
+
+    if not normalized_ids:
+        return default_text
+
+    web_lookup = {
+        str(index): source
+        for index, source in enumerate(source_catalog.web_sources, start=1)
+    }
+    kb_lookup = {
+        kb.identifier.upper(): kb
+        for kb in source_catalog.knowledge_base_sources
+    }
+
+    lines: list[str] = []
+    for identifier in normalized_ids:
+        if identifier.startswith("KB"):
+            kb_entry = kb_lookup.get(identifier)
+            if not kb_entry:
+                continue
+            lines.append(
+                f"[{kb_entry.identifier}] Collection: {kb_entry.collection.strip()} | Document: {kb_entry.document.strip()}"
+            )
+        else:
+            digits = re.findall(r"\d+", identifier)
+            picked = None
+            index_value = None
+            for item in digits:
+                if item in web_lookup:
+                    picked = web_lookup[item]
+                    index_value = item
+                    break
+            if not picked or not index_value:
+                continue
+            title = picked.title.strip() or picked.url
+            lines.append(f"[{index_value}] {title}: {picked.url}")
+
+    if not lines:
+        return default_text
+
+    header = "### Section Sources"
+    return "\n".join([header] + lines)
+
+
+def _summarize_written_sections(contents: list[str]) -> str:
+    """Produce a compact overview of already written sections."""
+
+    if not contents:
+        return "(尚未写入章节)"
+
+    results: list[str] = []
+    for index, section_text in enumerate(contents, start=1):
+        lines = section_text.splitlines()
+        title = f"章节 {index}"
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("##"):
+                candidate = stripped.lstrip("# ").strip()
+                if candidate:
+                    title = candidate
+                break
+        body_lines = [
+            line.strip()
+            for line in lines
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        snippet = " ".join(body_lines)
+        snippet = re.sub(r"\s+", " ", snippet)
+        if not snippet:
+            snippet = "(内容待补充)"
+        max_len = 160
+        if len(snippet) > max_len:
+            snippet = snippet[: max_len - 1].rstrip() + "…"
+        results.append(f"- {title}: {snippet}")
+    return "\n".join(results)
+
+
 def _post_process_final_report(content: str, source_catalog: SourceCatalog) -> str:
     normalized = _normalize_inline_citations(content, source_catalog)
     normalized = _normalize_kb_citations(normalized, source_catalog)
@@ -1171,6 +1339,7 @@ async def _generate_report_outline(
                     required_source_ids = [str(required_source_ids)]
                 sections.append(
                     ReportOutlineSection(
+                        key=str(raw_section.get("key", "")),
                         title=str(raw_section.get("title", "")),
                         objectives=str(raw_section.get("objectives", "")),
                         required_source_ids=required_source_ids,
@@ -1191,6 +1360,7 @@ async def _write_report_section(
     runnable_config: RunnableConfig,
     section: ReportOutlineSection,
     source_catalog_text: str,
+    source_catalog: SourceCatalog,
     research_brief: str,
     messages_blob: str,
     findings: str,
@@ -1199,8 +1369,14 @@ async def _write_report_section(
     model_max_tokens: int,
     max_attempts: int = MAX_SECTION_ATTEMPTS,
 ) -> str:
-    written_sections_block = "\n\n".join(written_sections) if written_sections else "(No sections written yet)"
+    written_sections_summary = _summarize_written_sections(written_sections)
     required_source_ids = ", ".join(section.required_source_ids) if section.required_source_ids else "None"
+    effective_findings = findings
+    if section.required_source_ids:
+        effective_findings = _filter_findings_by_required_sources(findings, section.required_source_ids)
+
+    section_source_text = _build_section_source_text(section.required_source_ids, source_catalog, source_catalog_text)
+
     base_template = section.prompt_template or get_prompt("final_report_section_prompt", configurable)
     context = {
         "research_brief": research_brief,
@@ -1208,9 +1384,9 @@ async def _write_report_section(
         "section_title": section.title,
         "section_objectives": section.objectives,
         "required_source_ids": required_source_ids,
-        "source_catalog": source_catalog_text,
-        "written_sections": written_sections_block,
-        "findings": findings,
+        "source_catalog": section_source_text,
+        "written_sections": written_sections_summary,
+        "findings": effective_findings,
         "existing_content": "",
     }
 
@@ -1289,6 +1465,7 @@ def _build_strict_outline(configurable: Configuration) -> ReportOutline | None:
         ]
         sections.append(
             ReportOutlineSection(
+                key=section_cfg.key,
                 title=section_cfg.title,
                 objectives=section_cfg.objectives,
                 required_source_ids=section_cfg.required_source_ids,
@@ -1299,6 +1476,133 @@ def _build_strict_outline(configurable: Configuration) -> ReportOutline | None:
         )
 
     return ReportOutline(sections=sections)
+
+
+async def _allocate_strict_section_sources(
+    configurable: Configuration,
+    runnable_config: RunnableConfig,
+    outline: ReportOutline,
+    findings: str,
+    source_catalog_text: str,
+) -> ReportOutline:
+    """Use an LLM to assign required_source_ids to strict sections lacking them."""
+
+    if configurable.final_report_mode != "strict":
+        return outline
+
+    missing = [section for section in outline.sections if not (section.required_source_ids or [])]
+    if not missing:
+        return outline
+
+    def _format_section_entry(index: int, section: ReportOutlineSection) -> str:
+        lines = [f"{index}. Title: {section.title}"]
+        if section.key:
+            lines.append(f"   Key: {section.key}")
+        if section.objectives:
+            lines.append(f"   Objectives: {section.objectives}")
+        return "\n".join(lines)
+
+    sections_blob = "\n\n".join(
+        _format_section_entry(idx, section)
+        for idx, section in enumerate(outline.sections, start=1)
+    )
+
+    prompt_template = get_prompt("strict_section_source_allocation_prompt", configurable)
+    allocation_prompt = prompt_template.format(
+        findings=findings,
+        source_catalog=source_catalog_text,
+        sections=sections_blob,
+    )
+
+    model_config = get_model_config_for_init_chat_model(
+        configurable.research_model,
+        configurable.research_model_max_tokens,
+        runnable_config,
+        ["langsmith:nostream"],
+    )
+
+    model = (
+        configurable_model
+        .with_retry(stop_after_attempt=configurable.max_structured_output_retries)
+        .with_config(model_config)
+    )
+
+    try:
+        response = await model.ainvoke([HumanMessage(content=allocation_prompt)])
+        content = getattr(response, "content", response)
+        if isinstance(content, list):
+            content = "".join(str(part) for part in content)
+        cleaned = str(content).strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.strip("`")
+            if cleaned.lower().startswith("json"):
+                cleaned = cleaned[4:]
+            cleaned = cleaned.strip()
+        payload = json.loads(cleaned)
+    except Exception as exc:
+        log_event(
+            configurable,
+            f"Strict source allocation failed: {exc}",
+            logging.WARNING,
+        )
+        return outline
+
+    assignments = payload.get("sections")
+    if not isinstance(assignments, list):
+        log_event(
+            configurable,
+            "Strict source allocation returned invalid payload; leaving outline unchanged.",
+            logging.WARNING,
+        )
+        return outline
+
+    key_map: dict[str, int] = {}
+    title_map: dict[str, int] = {}
+    for idx, section in enumerate(outline.sections):
+        if section.key:
+            key_map[section.key.strip().lower()] = idx
+        normalized_title = re.sub(r"\s+", "", (section.title or "")).lower()
+        if normalized_title:
+            title_map[normalized_title] = idx
+
+    updated_sections = 0
+    for entry in assignments:
+        if not isinstance(entry, dict):
+            continue
+        raw_ids = entry.get("required_source_ids") or []
+        if not isinstance(raw_ids, list):
+            continue
+        normalized_ids = []
+        for item in raw_ids:
+            text = str(item or "").strip()
+            if not text:
+                continue
+            normalized_ids.append(text.strip("[]"))
+        if not normalized_ids:
+            continue
+        idx: Optional[int] = None
+        key_value = entry.get("key")
+        if isinstance(key_value, str):
+            idx = key_map.get(key_value.strip().lower())
+        if idx is None:
+            title_value = entry.get("title")
+            if isinstance(title_value, str):
+                normalized = re.sub(r"\s+", "", title_value).lower()
+                idx = title_map.get(normalized)
+        if idx is None:
+            continue
+        target_section = outline.sections[idx]
+        if target_section.required_source_ids:
+            continue
+        target_section.required_source_ids = normalized_ids
+        updated_sections += 1
+
+    if updated_sections:
+        log_event(
+            configurable,
+            f"📌 Assigned sources to {updated_sections} strict sections",
+        )
+    return outline
 
 
 async def _attempt_sectioned_report(
@@ -1313,6 +1617,7 @@ async def _attempt_sectioned_report(
 ) -> str:
     model_max_tokens = get_model_token_limit(model_name) or configurable.final_report_model_max_tokens
     source_catalog_text = source_catalog.to_prompt_block()
+    strict_mode = configurable.final_report_mode == "strict"
     outline = _build_user_outline(state, configurable)
     if outline is None:
         outline = _build_strict_outline(configurable)
@@ -1327,6 +1632,14 @@ async def _attempt_sectioned_report(
             model_name,
             model_max_tokens,
         )
+    if strict_mode and outline is not None:
+        outline = await _allocate_strict_section_sources(
+            configurable,
+            runnable_config,
+            outline,
+            findings,
+            source_catalog_text,
+        )
 
     written_sections: list[str] = []
     section_bodies: list[str] = []
@@ -1336,6 +1649,7 @@ async def _attempt_sectioned_report(
             runnable_config,
             section,
             source_catalog_text,
+            source_catalog,
             research_brief,
             messages_blob,
             findings,
@@ -1920,11 +2234,23 @@ async def supervisor_tools(state: SupervisorState, config: RunnableConfig) -> Co
     # 1. We have exceeded our max guardrail research iterations
     # 2. No tool calls were made by the supervisor
     # 3. The most recent message contains a ResearchComplete tool call and there is only one tool call in the message
-    exceeded_allowed_iterations = research_iterations >= configurable.max_researcher_iterations
+    exceeded_allowed_iterations = research_iterations > configurable.max_researcher_iterations
     no_tool_calls = not most_recent_message.tool_calls
     research_complete_tool_call = any(tool_call["name"] == "ResearchComplete" for tool_call in most_recent_message.tool_calls)
 
     if exceeded_allowed_iterations or no_tool_calls or research_complete_tool_call:
+        reason_parts: list[str] = []
+        if exceeded_allowed_iterations:
+            reason_parts.append("max iterations reached")
+        if no_tool_calls:
+            reason_parts.append("no tool calls issued")
+        if research_complete_tool_call:
+            reason_parts.append("ResearchComplete received")
+        if reason_parts:
+            log_event(
+                configurable,
+                f"🛑 Supervisor exiting early ({'; '.join(reason_parts)})",
+            )
         extracted_notes = get_notes_from_tool_calls(supervisor_messages)
         existing_notes = state.get("notes", []) or []
         merged_notes = extracted_notes or existing_notes

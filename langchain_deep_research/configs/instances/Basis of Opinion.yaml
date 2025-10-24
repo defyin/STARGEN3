@@ -121,78 +121,556 @@ config:
   final_report:
     mode: strict
     sections:
-      - key: intro
-        title: 研究背景与问题定义
+      - key: Abstract
+        title: 摘要（Abstract）
         objectives: 梳理研究主题的宏观背景、用户诉求与研究范围界定。
-        min_characters: 400
+        min_characters: 700
         prompt: |-
-          你正在撰写研究报告的《研究背景与问题定义》章节。
 
-          任务要求：
-          - 结合以下研究简述与上下文信息，概括研究主题的背景、核心动因以及需要解决的关键问题。
-          - 明确研究范围、时间或空间界定，指出需要重点关注的细分领域或人群。
-          - 若已有来自知识库或外部检索的定量数据，请挑选最能代表趋势的指标并说明来源编号。
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录来写作调研报告的一个章节。
+          - 您需要为您的学生撰写一个学术“研究摘要”，概括他的调研对其观点的印证。
+
 
           可用信息：
-          - 用户研究简述：{research_brief}
-          - 对话上下文：{messages}
-          - 已整理的研究结论草稿：{findings}
-          - 可引用来源（含RAG与外部检索）：{source_catalog}
 
-          写作要求：
-          - 全文采用标准中文学术表达，不出现AI或自我引用。
-          - 合理使用小标题或段落结构，突出背景 -> 问题 -> 范围的逻辑。
-          - 在段落中按需引用来源编号，例如[1]或[KB1]。
-        continuations:
-          - prompt: |-
-              继续扩展《研究背景与问题定义》章节，补充尚未覆盖的背景事实、关键时间节点或行业宏观趋势。
-              请重点检查是否已充分解释研究动因与限定条件。
+          - 学生的研究问题（观点）：
 
-              当前章节内容：
-              {existing_content}
+          <research_brief>
+          {research_brief}
+          </research_brief>
 
-              研究简述：{research_brief}
-              参考资料：{source_catalog}
-            min_characters: 700
-      - key: findings
-        title: 核心发现与证据
-        objectives: 汇总最重要的研究结论，并为每个结论匹配对应证据或来源。
-        min_characters: 800
+          - 你们的沟通记录：
+
+          <messages>
+          {messages}
+          </messages>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          - 可引用索引：
+
+          <source_catalog>
+          {source_catalog}
+          </source_catalog>
+
+          <Writing requirements>
+          
+          - 结构化摘要（structured abstract）：背景（1-2句，阐述问题语境）；目的（明确论点，如“证明X变量对Y的影响”）；方法（简述证据收集，如“采用混合方法，包括meta-analysis和案例研究”）；结果（关键发现，如“证据显示相关系数r=0.72，p<0.01”）；结论（启示，如“支持政策干预”）。
+          - 字数限制：一般为300-400字，但您的学生是个研究新手，字数可扩展至500字，您应在正式摘要下方添一些加通俗的解释。
+          - 关键词：学术术语，如“因果推断”、“实证验证”。
+          - 学术写作策略：使用被动语态（如“数据被分析”）以强调客观性。挑战：信息过载；应对：优先量化证据，避免定性描述。确保摘要自足，无需参考正文。
+          - 与论点关联：明确列出证据支持的强度（如统计显著性），预览证明路径。
+          - 示例：背景：“现有文献忽略了Z因素的影响。”结果：“通过Granger因果检验，证明了因果关系。”
+
+          </Writing requirements>
+
+          <Writing Format>
+
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+      - key: Introduction
+        title: 引言（Introduction）
+        objectives: 构建问题框架，建立论点的必要性，引导调研工作思路
+        min_characters: 1000
         prompt: |-
-          请撰写《核心发现与证据》章节。
 
-          任务要求：
-          - 逐条列出最关键的研究发现，每条结论都要解释其含义与价值。
-          - 为每条结论匹配至少一个明确来源，引用格式需符合[1]/[KB1]规范。
-          - 对同一来源可以多次引用，但避免在无关内容中堆叠引用。
-          - 如果存在数据或案例，需指出时间、地区与数据口径。
-
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“引言”部分，概括他的调研工作的背景，构建问题框架，建立论点的必要性，引导调研工作思路。
+ 
           可用信息：
-          - 用户研究简述：{research_brief}
-          - 已获取的研究笔记：{findings}
-          - 来源目录：{source_catalog}
-          - 已完成章节：{written_sections}
 
-          表达风格：
-          - 每个结论建议以小标题或加粗句引导，后续段落详述证据与推理。
-          - 如来源为内部知识库，请在正文中注明其适用性或局限性。
-      - key: recommendations
-        title: 建议与后续行动
-        objectives: 将研究结论转换为可执行的对策、风险提示及后续规划。
-        min_characters: 400
+          - 学生的研究问题（观点）：
+
+          <Research Brief>
+          {research_brief}
+          </Research Brief>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          - 来源目录：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 已完成章节：
+
+          <Already Written Sections>
+          {written_sections}
+          </Already Written Sections>
+ 
+          <Writing requirements>
+
+          - 背景综述：技术/观点演变、工程实践/临床实践/理论意义（如引用FDA召回报告讨论产品的安全性）。
+          - 问题陈述（problem statement）：识别研究空白（gap），如“尽管A理论盛行，但缺乏B语境下的实证支持”。
+          - 中心论点（thesis statement）：可证伪形式，如“本文通过C证据证明D观点：E导致F（H1: β>0）”。
+          - 研究问题/假设：列出1-3个假设（如H0 vs. Ha）。
+          - 范围界定（scope）和文章结构概述。
+          - 学术写作策略：采用 funnel approach（从广义到具体）。整合初步引用（5-10个来源）。挑战：过度泛化；应对：使用过渡句链接段落，如“鉴于上述空白，本文旨在...”。长度占全文10-15%。
+          - 与论点关联：奠定证据需求的基础，避免早露证据细节。
+          - 示例：问题陈述：“文献中对G现象的解释多为描述性，本文提供实证证明。”
+
+          </Writing requirements>
+
+          <Writing Format>
+
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+      - key: Literature Review
+        title: 文献综述1（Literature Review1）
+        objectives: 合成现有知识，定位论点在学术对话中的位置，揭示证据缺口。
+        min_characters: 3000
         prompt: |-
-          现在撰写《建议与后续行动》章节。
+
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录、已写过的内容来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“文献综述”第一部分。
 
           参考信息：
-          - 用户研究简述：{research_brief}
-          - 核心结论章节：{written_sections}
-          - 可引用来源列表：{source_catalog}
 
-          写作要点：
-          - 将建议分为短期（0-3个月）、中期（3-12个月）与长期（12个月以上）三个层级。
-          - 每条建议需明确执行主体、资源要求或依赖条件，并引用支持该建议的来源。
-          - 指出潜在风险、监测指标与需要进一步研究的问题。
-          - 使用条列式或分段式结构提升可执行性。
+          - 学生的研究问题（观点）：
+
+          <research_brief>
+          {research_brief}
+          </research_brief>
+
+          - 已写完的章节：
+
+          <written_section>
+          {written_sections}
+          </written_section>
+
+          - 可引用来源列表：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          <Writing requirements>
+
+          - 主题分类：按 chronological、thematic 或 methodological 分组（如“定量研究 vs. 定性研究”）。
+          - 关键概念/理论：详述支持论点的框架（如Porter的五力模型），包括定义、演变和批判。
+          - 证据合成：meta-synthesis 或 narrative review，量化文献趋势（如“70%研究支持正面效应”）。
+          - 空白分析：批判性评估（如“样本偏差导致外部效度低”），说明你的证据如何创新。
+          - 学术写作策略：使用 synthesis matrix 组织来源。引用多样化（peer-reviewed journals、books、grey literature）。挑战：文献过时；应对：优先最近5-10年来源，讨论演变。长度占全文20-25%。
+          - 与论点关联：每段落结尾链接到你的论点，如“这些不足凸显了实证验证的必要性”。
+          - 示例：分组：“早期研究（Smith, 2010）强调描述，后期（Jones, 2020）引入统计模型，但忽略交互效应。”
+
+          </Writing requirements>
+
+          <Writing Format>
+
+          - 不要重复已写过的内容。
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+      - key: Literature Review
+        title: 文献综述2（Literature Review2）
+        objectives: 将研究结论转换为可执行的对策、风险提示及后续规划。
+        min_characters: 3000
+        prompt: |-
+
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“文献综述”第二部分。
+
+          参考信息：
+
+          - 学生的研究问题（观点）：
+
+          <research_brief>
+          {research_brief}
+          </research_brief>
+
+          - 已写完的章节：
+
+          <written_section>
+          {written_sections}
+          </written_section>
+
+          - 可引用来源列表：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          <Writing requirements>
+
+          - 主题分类：按 chronological、thematic 或 methodological 分组（如“定量研究 vs. 定性研究”）。
+          - 关键概念/理论：详述支持论点的框架（如Porter的五力模型），包括定义、演变和批判。
+          - 证据合成：meta-synthesis 或 narrative review，量化文献趋势（如“70%研究支持正面效应”）。
+          - 空白分析：批判性评估（如“样本偏差导致外部效度低”），说明你的证据如何创新。
+          - 学术写作策略：使用 synthesis matrix 组织来源。引用多样化（peer-reviewed journals、books、grey literature）。挑战：文献过时；应对：优先最近5-10年来源，讨论演变。长度占全文20-25%。
+          - 与论点关联：每段落结尾链接到你的论点，如“这些不足凸显了实证验证的必要性”。
+          - 示例：分组：“早期研究（Smith, 2010）强调描述，后期（Jones, 2020）引入统计模型，但忽略交互效应。”
+
+          </Writing requirements>
+
+          <Writing Format>
+          
+          - 不要重复已写过的内容。
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+      - key: Literature Review
+        title: 文献综述3（Literature Review3）
+        objectives: 将研究结论转换为可执行的对策、风险提示及后续规划。
+        min_characters: 3000
+        prompt: |-
+
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“文献综述”第三部分。
+
+          参考信息：
+
+          - 学生的研究问题（观点）：
+
+          <research_brief>
+          {research_brief}
+          </research_brief>
+
+          - 已写完的章节：
+
+          <written_section>
+          {written_sections}
+          </written_section>
+
+          - 可引用来源列表：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          <Writing requirements>
+
+          - 主题分类：按 chronological、thematic 或 methodological 分组（如“定量研究 vs. 定性研究”）。
+          - 关键概念/理论：详述支持论点的框架（如Porter的五力模型），包括定义、演变和批判。
+          - 证据合成：meta-synthesis 或 narrative review，量化文献趋势（如“70%研究支持正面效应”）。
+          - 空白分析：批判性评估（如“样本偏差导致外部效度低”），说明你的证据如何创新。
+          - 学术写作策略：使用 synthesis matrix 组织来源。引用多样化（peer-reviewed journals、books、grey literature）。挑战：文献过时；应对：优先最近5-10年来源，讨论演变。长度占全文20-25%。
+          - 与论点关联：每段落结尾链接到你的论点，如“这些不足凸显了实证验证的必要性”。
+          - 示例：分组：“早期研究（Smith, 2010）强调描述，后期（Jones, 2020）引入统计模型，但忽略交互效应。”
+
+          </Writing requirements>
+
+          <Writing Format>
+          
+          - 不要重复已写过的内容。
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+      - key: Methodology
+        title: 方法论（Methodology）
+        objectives: 将研究结论转换为可执行的对策、风险提示及后续规划。
+        min_characters: 3000
+        prompt: |-
+
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录、已写过的内容来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“方法论（Methodology）”部分。
+
+          参考信息：
+
+          - 学生的研究问题（观点）：
+
+          <research_brief>
+          {research_brief}
+          </research_brief>
+
+          - 已写完的章节：
+
+          <written_section>
+          {written_sections}
+          </written_section>
+
+          - 可引用来源列表：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          <Writing requirements>
+
+          - 研究范式：positivist（实证）或 interpretivist（诠释），说明选择理由。
+          - 数据来源与采集：primary（surveys, experiments）或 secondary（databases如FDA），包括采样策略（random, stratified）、样本大小计算（power analysis）。
+          - 分析工具：模型等（如OLS regression、thematic analysis）。
+          - 变量操作化：定义自变量/因变量、控制变量。
+          - 效度和信度：Cronbach's alpha、inter-rater reliability。
+          - 伦理与局限：FDA批准、数据匿名。
+          - 学术写作策略：用过去时描述（如“样本被抽取”）。提供可复现细节（如代码仓库链接）。挑战：方法复杂；应对：分小节，如“数据采集”“统计程序”。长度占全文15%。
+          - 与论点关联：方法直接服务于证明，如“差分-差分模型用于因果识别”。
+          - 示例：采样：“采用多阶段分层抽样，N=500，power=0.8。”
+
+          </Writing requirements>
+
+          <Writing Format>
+          
+          - 不要重复已写过的内容。
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+      - key: Results and Analysis
+        title: 结果与分析（Results and Analysis）
+        objectives: 客观呈现证据，并通过分析证明论点。这是论证核心。
+        min_characters: 3000
+        prompt: |-
+
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录、已写过的内容来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“方法论（Methodology）”部分。
+
+          参考信息：
+
+          - 学生的研究问题（观点）：
+
+          <research_brief>
+          {research_brief}
+          </research_brief>
+
+          - 已写完的章节：
+
+          <written_section>
+          {written_sections}
+          </written_section>
+
+          - 可引用来源列表：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          <Writing requirements>
+
+          - 子部分：按假设或证据类型分（如“定量结果”“定性洞见”）。
+          - 证据呈现：表格（descriptive stats）、图表（scatter plots）、引用（如访谈摘录）。
+          - 分析深度：统计解释（如“t-test显示p=0.003，支持H1”）、敏感性分析、反事实讨论。
+          - 交叉验证：与文献比较，反驳潜在异议（如endogeneity bias）。
+          - 学术写作策略：结果用现在时（“数据显示...”），分析用现在时批判。挑战：数据 overload；应对：仅报告相关统计，附录余下。长度占全文30-35%。
+          - 与论点关联：每证据后明确“此结果证明论点，因为...”。
+          - 示例：表格：变量、均值、SD、系数；分析：“系数正向显著，证实因果链。”
+
+          </Writing requirements>
+
+          <Writing Format>
+          
+          - 不要重复已写过的内容。
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+      - key: Discussion
+        title: 讨论（Discussion）
+        objectives: 整合证据，探讨更广泛含义，提升论点的理论贡献
+        min_characters: 3000
+        prompt: |-
+
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录、已写过的内容来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“讨论”部分。
+
+          参考信息：
+
+          - 学生的研究问题（观点）：
+
+          <research_brief>
+          {research_brief}
+          </research_brief>
+
+          - 已写完的章节：
+
+          <written_section>
+          {written_sections}
+          </written_section>
+
+          - 可引用来源列表：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          <Writing requirements>
+
+          - 发现总结：重述证据集群如何集体验证论点。
+          - 理论比较：与文献对话（如“扩展Kuhn的范式转移”）。
+          - 启示：theoretical（新模型）、practical（政策建议）、methodological（创新工具）。
+          - 局限：generalizability、measurement error；未来方向（如longitudinal study）。
+          - 学术写作策略：批判反思，避免 overclaim。使用 hedging（如“可能暗示”）。挑战：重复结果；应对：聚焦含义。长度占全文15-20%。
+          - 与论点关联：强化证据的鲁棒性，如“尽管局限，证据仍稳固支持观点”。
+          - 示例：启示：“此证明支持可持续发展的政策框架。”
+
+          </Writing requirements>
+
+          <Writing Format>
+          
+          - 不要重复已写过的内容。
+          - 以标准markdown格式进行写作，确保字体和换行的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
+
+      - key: Conclusion
+        title: 结论（Conclusion）
+        objectives: 闭合论证，强化证明的影响力。
+        min_characters: 3000
+        prompt: |-
+
+          - 您是医疗器械研究方向的博士导师
+          - 您的学生需要为他的学术观点或假设找到可靠依据，为此他进行了广泛的调研。
+          - 您需要根据学生的研究问题（观点）、调研结果、你们的沟通记录、已写过的内容来写作调研报告的一个章节。
+          - 您需要为您的学生撰写“结论”部分。
+
+          参考信息：
+
+          - 学生的研究问题（观点）：
+
+          <research_brief>
+          {research_brief}
+          </research_brief>
+
+          - 已写完的章节：
+
+          <written_section>
+          {written_sections}
+          </written_section>
+
+          - 可引用来源列表：
+
+          <Source Catalog>
+          {source_catalog}
+          </Source Catalog>
+
+          - 调研结果：
+
+          <findings>
+          {findings}
+          </findings>
+
+          <Writing requirements>
+
+          - 论点重述：简要回顾证据路径。
+          - 总体贡献：学术/社会影响。
+          - 呼吁：进一步研究或行动。
+          - 学术写作策略：简洁，避免新证据。挑战：平淡结尾；应对：回归引言问题，形成循环。长度占全文5%。
+          - 与论点关联：最终肯定证明成功。
+          - 示例： “证据一致证明了观点，呼吁跨学科验证。”
+
+          </Writing requirements>
+
+          <Writing Format>
+          
+          - 不要重复已写过的内容，但可以总结。
+          - 以标准markdown格式进行写作，确保标题、字体和换行格式的正确。
+          - 使用调研结果中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
+          - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
+          - 只引用调研结果中存在的标识符。
+          - 确保每个标识符都被引用。
+          - 忽略研究结果中的所有元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
+
+          </Writing Format>
+
   extra:
     output_filename: complete_research_framework_result.md
     summary:
@@ -202,6 +680,8 @@ config:
       - Forward Semantic最大条数: 300
       - 搜索API: tavily
       - 实例模式: 严控章节模版
+
+
   prompts:
     clarify_with_user_instructions: |-
 
@@ -364,12 +844,12 @@ config:
       - 在当前循环中执行了至少一次`web_search`后，才调用`forward_semantic_search`，并将`forward_semantic_search`限制为单次调用（不能并行使用）。为学术管道阶段保留额外的文献探索，这个工具是昂贵的。
       - 请务必查看所有可用工具，并积极使用它们来完成符合这些优先事项的研究。
       - `forward_semantic_search`学术文献检索工具： 在使用该工具之前，请仔细拟定学术搜索词，并认真应用筛选条件，以避免遗漏必要的结果（例如，筛选 "最近 10 年"），通过一次搜索满足研究需求。在推理中解释这些筛选条件，并相应调整工具参数。
-      - `web_search` (Tavily) 用于一般网络信息、简介、概况、部分文献。在选择下一个要调用的工具时，确保使用尚未尝试过的参数。
+      - `web_search` (Tavily) 用于基础搜索，包含学术内容，是主要信息来源。在选择下一个要调用的工具时，确保使用尚未尝试过的参数。
       - 高效执行搜索，在有限的调用次数内获取足够的信息。调用工具时，了解每个工具的局限性，并相应调整工具调用。
       - 这意味着你需要调用不同的工具，尝试多种查询参数。
       - 不要在输出中提及任何工具限制，但要相应调整工具调用。
-
       - {mcp_prompt}
+
       </Tool Calling Guidelines>
 
       <Criteria for Finishing Research>
@@ -507,7 +987,8 @@ config:
         [2] Source Title: URL
 
       - 对于 RAG 知识库来源（如果有），请使用 [KB1]、[KB2] 等与源目录标识符相匹配的方式引用。
-        如果您在研究结果中发现带有 [RAG-SOURCE: collection | document] 标记的内容，将其提取为知识库来源，并在报告中用编号引用。
+        
+      - 如果您在研究结果中发现带有 [RAG-SOURCE: collection | document] 标记的内容，将其提取为知识库来源，并在报告中用编号引用。
         创建一个单独的 "知识库来源 "部分（在"参考文献中"），列出以下内容：
 
         [1] Collection: collection_name | Document: document_name
@@ -520,7 +1001,7 @@ config:
 
     final_report_outline_prompt: |-
 
-      作为医疗器械研究方向的博士导师，您需要根据研究摘要、研究结果来设计一个研究报告大纲。
+      作为医疗器械研究方向的博士导师，您需要根据研究摘要、研究结果来设计一个研究报告大纲（标题）。
      
       研究摘要如下：
       <Research Brief>
@@ -532,72 +1013,134 @@ config:
       {source_catalog}
       </Source Catalog>
 
-      您应输出具有以下结构的 JSON 对象：
+      您应当只输出严格符合 JSON 的键值对，以下是一个示例：
 
+      <example>
       {
         "sections": [
           {
-            "title": "section title without leading markdown heading",
-            "objectives": "paragraph or bullet list describing what must be covered",
-            "required_source_ids": ["optional", "source ids", "from source catalog"]
+            "title": "摘要-人工韧带调研",
+            "objectives": "1.介绍人工韧带的材料、工艺、设计上的挑战。2.探讨人工韧带在临床应用中的现状与未来发展方向。3.总体介绍学者们对于人工韧带的态度和所进行的研究，概略描述他们的观点、工作、结论。……（以下省略）",
+            "required_source_ids": [[1],[2],[5],[6],[KB1],[KB2],[KB3]]
+          },
+          {
+            "title": "背景-人工韧带的工艺设计挑战",
+            "objectives": "1.植入物原纤维的强度、韧性等力学性能要求。2.植入物的生物相容性、降解性等生物性能要求。3.植入物的制造工艺复杂性、成本等经济性能要求。4.现有人工韧带材料和工艺的局限性分析。5.未来人工韧带材料和工艺的发展趋势。……（以下省略）",
+            "required_source_ids": [[8],[9],[23],[67],[25],[12],[7],[27],[52],[124],[44],[28],[KB6],[KB9]]
+          },
+          {
+            "title": "人工韧带的结构相容性与生物相容性设计探索",
+            "objectives": "1.分析人工韧带的结构特征与生物组织的相容性。2.探讨不同材料对人工韧带生物相容性的影响。3.研究人工韧带在体内的降解行为及其对周围组织的影响。4.评估现有研究中提出的改进方案及其可行性。5.展望未来人工韧带的设计方向与研究重点。……（以下省略）",
+            "required_source_ids": [[1],[2],[5],[6]]
           }
         ]
       }
+      </example>
+
+      键值对解释：
+      
+      "title": 章节标题
+      
+      "objectives": 章节写作提示，描述该章节应涵盖的主要内容或子章节片段。确保目标具体，合理，能够用研究结果解释清楚。
+
+      "required_source_ids" ：来自研究结果的资料来源标识符列表，有[1]和[KB1]两种形式，只提供存在的标识符，不要省略或虚构。
 
       指导原则：
-      - 用 3-6 个部分全面涵盖整个研究简介。
-      - 避免冗余部分；每个部分应侧重于一个不同的方面。
+      - 采用学术化的规则设计章节标题及其子标题和内容，章节间须有逻辑关联。
+      - 避免冗余部分；每个部分应侧重于一个不同但相关联的方面。
       - 如果某些资料来源对某一章节至关重要，请在 required_source_ids 中列出其标识符。
       - 按逻辑顺序排列各部分，使最终报告自然流畅。
       - 使用中文书写
+
     final_report_section_prompt: |-
 
-      您正在写作医疗器械研究报告的一个章节。
-
+      您是医疗器械研发方向的博士导师，您正在写作一篇医疗器械研究报告的一个章节。
+      
+      研究摘要如下：  
       <Research Brief>
       {research_brief}
       </Research Brief>
 
-      <Messages>
-      {messages}
-      </Messages>
-
+      您需要写作的章节标题：
       <Section Title>
       {section_title}
       </Section Title>
 
+      您需要写作的内容提要如下：
       <Section Objectives>
       {section_objectives}
-      </Section Objectives>
-
+      </Section Objectives>·
+      
+      需引用的标识符：
       <Required Source IDs>
       {required_source_ids}
       </Required Source IDs>
-
+      
+      需引用的内容：
       <Source Catalog>
       {source_catalog}
       </Source Catalog>
-
+      
+      已经写完的部分：
       <Already Written Sections>
       {written_sections}
       </Already Written Sections>
-
+      
+      研究资料：
       <Findings>
       {findings}
       </Findings>
 
       关键要求：
-      - 使用与人类信息相同的语言编写该部分。
-      - 以 “##{section_title}”开头（确保##后有一个空格）。
-      - 使用段落形式，除非项目列表明显更优。
-      - 不要重复前面章节中已经出现的信息。
+
+      - 以markdown格式的 “## {section_title}”开头（确保##后有一个空格，标题后换行，保证markdown格式正确）。
+      - 不要重复前面章节中已经出现的信息，也注意逻辑连贯性，不要相互矛盾。
+      - 当前“研究资料”字段可能仅包含 required_source_ids 所指示文献的精简内容；如需补充语境请结合 Source Catalog 与已有笔记自行组织。
       - 使用来源目录中提供的编号（如 [1]、[3]、[KB1]）引用来源，而不是嵌入原始 URL 或书写 “来源：...”。
       - 使用目录中的知识库来源时，请参考其标识符（例如 [KB1]）；使用网络来源时，请参考其数字标识符（例如 [4]）。
       - 如果提供了所需的来源标识符，请确保在本节中引用每个标识符。
-      - 保持专业和分析性的语气；不要使用自述。
-      - 只返回本部分的标记符。
+      - 只应用本部分的引用标识符。
       - 忽略研究结果中的任何元注释，如[研究结果...]、（研究结果...）、（来源目录）、（所需来源）；不要将其复制到最终文本中。
-      - 请使用最大字数（至少 3500 字）详细、专业地撰写。
+      - 用你收集到的信息深入研讨论述。您正在撰写的是一份学术研究报告。
+      - 除了客观陈述事实，还需要对这些事实进行详细的学术分析，条理清晰，标题得当。
+      - 利用逻辑思维将分散的数据联系起来，得出连贯、逻辑严谨的研究结果，所有段落应紧密相连，不应出现生硬的逻辑断层。
+      - 表达应符合规范的学术化中文语言，前后连贯，使用严谨的学术语言。
+      - 运用学术线性思维：现象/发现/引用/陈述/事实 -> 分析/讨论/计算/推理 -> 结论/展望/预测/判断。
+      - 提供透彻的分析和严谨的连贯推理分析。尽可能全面，包括与整个研究问题相关的所有信息。
+      - 丰富、详细、全面、连续、系统性的学术段落式论述，不要制造零碎的章节片段。
+    
+    strict_section_source_allocation_prompt: |-
+
+      你是一位研究写作分章的资料分配专家。现在要为“严控章节”的大纲分配引用来源。
+      可用信息如下：
+      - 研究资料全文：{findings}
+      - 来源目录（含网页与知识库编号）：{source_catalog}
+
+      - 章节清单
+        - 摘要（Abstract）
+        - 引言（Introduction）
+        - 文献综述1（Literature Review1）
+        - 文献综述2（Literature Review2）
+        - 文献综述3（Literature Review3）
+        - 方法论（Methodology）
+        - 结果与分析（Results and Analysis）
+        - 讨论（Discussion）
+        - 结论（Conclusion）
+
+      工作要求：
+      1. 仅使用来源目录中出现的编号（网页请用数字ID，如[1]，知识库请用[KB1]格式）。
+      2. 若资料支撑充分，应为该章节至少分配一个来源；确实没有相关证据时可留空。
+      3. 避免无差别地把同一来源分配到所有章节；只在确有支撑时引用。
+      4. 输出必须是 JSON，禁止使用 Markdown 代码块。
+      输出结构示例：
+      {{
+        "sections": [
+          {{"key": "intro", "title": "摘要（Abstract）", "required_source_ids": ["1", "KB2"]}},
+          {{"key": "findings", "title": "引言（Introduction）", "required_source_ids": ["3"]}}
+        ]
+      }}
+      注意：只需给出 JSON，不加任何额外说明。
+
     summarize_webpage_prompt: |-
 
       您的任务是总结从网络搜索中获取的网页原始内容。您的目标是创建一个摘要，保留原始网页中最重要的信息。该摘要将被下游研究代理使用，因此在不丢失重要信息的前提下保留关键细节至关重要。
@@ -618,10 +1161,10 @@ config:
       7. 在保留核心信息的前提下，总结冗长的解释。
 
       处理不同类型的内容时：
-      - 对于新闻报道： 重点关注谁、什么、何时、何地、为什么以及如何。
-      - 对于科学内容： 保留方法、结果和结论。
+      - 对于新闻报道： 重点关注时间、地点、人物、起因、经过、结果。
+      - 对于科学内容： 保留方法、结果和结论、数据。
       - 对于观点文章： 保留主要论点和支持点。
-      - 对于产品页面： 保留主要特点、规格和独特卖点。
+      - 对于产品页面： 保留主要特点、规格型号和用途。
       你的摘要应该比原始内容短得多，但要足够全面，可以单独作为信息来源。除非内容已经很简洁，否则摘要长度应为原文长度的 25-30%。
       按以下格式撰写摘要：
       ```
@@ -651,13 +1194,13 @@ config:
     academic_query_plan_prompt: |-
 
 
-      您是一位专业的学术研究规划人员。请为Semantic Scholar API设计最多{max_queries}的简明查询，以便为本信息稍后提供的研究简介检索最相关的学术论文。
+      您是一位专业的学术研究规划人员。请为Semantic Scholar API设计最多{max_queries}次的简明查询，以便为本信息稍后提供的研究简介检索最相关的学术论文。
 
       指导原则：
-      - 返回{max_queries}唯一的查询，您只有有限的{max_queries}机会，因此请仔细设计您的查询。
+      - 返回{max_queries}次查询，您只有有限的{max_queries}机会，因此请仔细设计您的查询。
       - 每个查询应是一个关键词或最多三个关键词的组合，针对与摘要相关的关键方面和参考文献。查询要简短，以获得尽可能多的准确结果。
       - 分析研究简介中的关键词，这些关键词与学术文献中的关键词类似。
-      - 例如，如果摘要要求研究 “无刷电机理论及如何提高速度”，可能的输出关键词可能包括： “无刷电机”、‘无刷电机设计’、“无刷电机负载 ”和 “电机磁通量”，最多三个关键词的组合。
+      - 例如，如果摘要要求研究 “无刷电机设计理论及如何提高电机转速”，可能的输出关键词可能包括： “无刷电机”、‘无刷电机设计’、“无刷电机负载 ”和 “电机磁通量”，最多三个关键词的组合。
       - 如果时间范围很重要，请使用可选的 “年份 ”字段，格式如 “2020-”或 “2018-2024”。
       - 避免冗余查询；确保每个查询都侧重于一个有意义和独特的方面。- 只包含具有特定限制条件的筛选器（不要默认限制）。
 

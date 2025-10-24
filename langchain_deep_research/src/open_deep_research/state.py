@@ -153,6 +153,7 @@ class ReportSectionContinuation(BaseModel):
 class ReportOutlineSection(BaseModel):
     """Represents a single section in the generated report outline."""
 
+    key: str = ""
     title: str = ""
     objectives: str = ""
     required_source_ids: list[str] = Field(default_factory=list)

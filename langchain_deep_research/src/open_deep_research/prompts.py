@@ -331,6 +331,34 @@ Users will often use these citations to look into more information.
 
 </Citation Rules>
 """
+strict_section_source_allocation_prompt = """
+You are assigning sources to each section of a strict research report outline.
+
+You will be given:
+- The full research findings gathered so far.
+- A catalog of available sources with their citation identifiers.
+- The list of report sections (title, optional key, objectives).
+
+Your task is to decide which sources are most relevant to each section. Follow these rules:
+1. Only use identifiers that appear in the provided Source Catalog (numeric [n] or knowledge base [KBn]).
+2. Assign at least one source to a section whenever relevant evidence exists; omit a section only if the findings contain no supporting material.
+3. Avoid assigning the same source to every section unless it genuinely supports each one.
+4. Provide concise reasoning internally, but output must be valid JSON only.
+
+Return JSON with this structure:
+{{"sections": [{{"title": "...", "key": "optional", "required_source_ids": ["1","KB2"]}}, ...]}}
+
+Input Findings:
+{findings}
+
+Source Catalog:
+{source_catalog}
+
+Sections:
+{sections}
+
+Respond with JSON only. Do not include markdown fences.
+"""
 final_report_outline_prompt = """
 You are designing a detailed research report outline for the final research report.
 You will writen at least 5 sections.
@@ -657,6 +685,7 @@ __all__ = [
     "compress_research_system_prompt",
     "compress_research_simple_human_message",
     "final_report_generation_prompt",
+    "strict_section_source_allocation_prompt",
     "final_report_outline_prompt",
     "final_report_section_prompt",
     "summarize_webpage_prompt",
