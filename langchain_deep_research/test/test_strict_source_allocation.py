@@ -1,11 +1,19 @@
-from types import SimpleNamespace
+from types import SimpleNamespace, ModuleType
 
 import pytest
 from langchain_core.runnables import RunnableConfig
 
 
+dummy_tool_extra = ModuleType("tool_extra")
+dummy_tool_extra.create_forward_semantic_tool = lambda *args, **kwargs: None
+
+
 @pytest.mark.asyncio
 async def test_allocate_strict_section_sources_assigns_missing_ids(monkeypatch):
+    import sys
+
+    sys.modules.setdefault("tool_extra", dummy_tool_extra)
+
     from open_deep_research import deep_researcher
     from open_deep_research.state import ReportOutline, ReportOutlineSection
 
@@ -53,6 +61,8 @@ async def test_allocate_strict_section_sources_assigns_missing_ids(monkeypatch):
         outline,
         findings,
         source_catalog_text,
+        research_brief="研究摘要",
+        messages_blob="对话记录",
     )
 
     assert updated_outline.sections[0].required_source_ids == ["1", "KB2"]

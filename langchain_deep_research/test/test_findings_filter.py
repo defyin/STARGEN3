@@ -13,7 +13,11 @@ for candidate in (PACKAGE_ROOT, SRC_ROOT):
         sys.path.insert(0, str(candidate))
 
 
-from open_deep_research.deep_researcher import _filter_findings_by_required_sources  # noqa: E402
+from open_deep_research.deep_researcher import (  # noqa: E402
+    _filter_findings_by_required_sources,
+    _render_findings_for_prompt,
+)
+from open_deep_research.utils import KnowledgeBaseSource, SourceCatalog, WebSource  # noqa: E402
 
 
 SAMPLE_FINDINGS = """--- SOURCE 1: Global Outlook (2023) ---
@@ -56,3 +60,24 @@ def test_filter_findings_by_required_sources(required_ids, expected_sources):
 def test_filter_findings_returns_original_when_no_match():
     filtered = _filter_findings_by_required_sources(SAMPLE_FINDINGS, ["99", "KB9"])
     assert filtered == SAMPLE_FINDINGS
+
+
+def test_render_findings_for_prompt_strips_source_headers():
+    catalog = SourceCatalog(
+        web_sources=[WebSource(title="Global Outlook (2023)", url="https://example.com/outlook")]
+    )
+    rendered = _render_findings_for_prompt(SAMPLE_FINDINGS, catalog)
+    assert "--- SOURCE" not in rendered
+    assert "[1] Global Outlook (2023)" in rendered
+    assert "URL:" not in rendered
+
+
+def test_render_findings_for_prompt_appends_missing_kb_entries():
+    catalog = SourceCatalog(
+        knowledge_base_sources=[
+            KnowledgeBaseSource(identifier="KB1", collection="测试集合", document="案例文档"),
+            KnowledgeBaseSource(identifier="KB2", collection="测试集合", document="内部备忘"),
+        ]
+    )
+    rendered = _render_findings_for_prompt("--- SOURCE 1: Only Web ---", catalog)
+    assert "[KB1] Collection: 测试集合 | Document: 案例文档" in rendered

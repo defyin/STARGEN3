@@ -516,15 +516,19 @@ async def run_academic_pipeline(
         .with_retry(stop_after_attempt=configurable.max_structured_output_retries)
     )
 
-    planner_prompt = (
-        get_prompt("academic_query_plan_prompt", configurable).format(
-            max_queries=configurable.academic_max_queries
-        )
-        + brief
-        + get_prompt("academic_query_plan_suffix", configurable).format(
-            max_queries=configurable.academic_max_queries
-        )
-    )
+    planner_context = {
+        "max_queries": configurable.academic_max_queries,
+        "research_brief": brief,
+        "brief": brief,
+    }
+    planner_template = get_prompt("academic_query_plan_prompt", configurable)
+    planner_prompt = _format_prompt_template(planner_template, planner_context)
+    if "{research_brief}" not in planner_template and "{brief}" not in planner_template:
+        if planner_prompt and not planner_prompt.endswith("\n"):
+            planner_prompt += "\n"
+        planner_prompt += brief
+    planner_suffix_template = get_prompt("academic_query_plan_suffix", configurable)
+    planner_prompt += _format_prompt_template(planner_suffix_template, planner_context)
 
     async def _invoke_json_model(model, messages, label: str) -> Dict:
         response = await model.ainvoke(messages)
@@ -1099,6 +1103,98 @@ def _sanitize_findings(findings: str, source_catalog: SourceCatalog) -> str:
     return sanitized
 
 
+_SOURCE_HEADER_PATTERN = re.compile(
+    r"---\s*SOURCE\s+(?P<num>\d+):\s*(?P<title>.+?)\s*---",
+    flags=re.IGNORECASE,
+)
+_SOURCE_BLOCK_PATTERN = re.compile(
+    r"(---\s*SOURCE\s+\d+:.+?)(?=(?:\n---\s*SOURCE\s+\d+:)|\Z)",
+    flags=re.IGNORECASE | re.DOTALL,
+)
+_SOURCE_METADATA_PREFIXES = (
+    "URL:",
+    "DOI:",
+    "SOURCE_ORIGIN:",
+    "VENUE:",
+    "AUTHORS:",
+    "CITATIONS:",
+    "DATE:",
+    "TYPE:",
+    "SOURCE_ID:",
+)
+
+
+def _render_findings_for_prompt(findings: str, source_catalog: SourceCatalog) -> str:
+    """Convert sanitized findings into a compact format for prompt injection."""
+
+    trimmed = (findings or "").strip()
+    if not trimmed:
+        return "(无可用调研结果)"
+
+    segments: list[tuple[int, str]] = []
+    consumed_ranges: list[tuple[int, int]] = []
+
+    for match in _SOURCE_BLOCK_PATTERN.finditer(trimmed):
+        block = match.group(1)
+        header = _SOURCE_HEADER_PATTERN.search(block)
+        if not header:
+            continue
+        source_num = header.group("num").strip()
+        title = header.group("title").strip()
+        body_lines: list[str] = []
+        for line in block.splitlines()[1:]:
+            stripped = line.strip()
+            if not stripped:
+                body_lines.append("")
+                continue
+            if stripped.startswith("---"):
+                # divider lines made of hyphens
+                continue
+            if any(stripped.upper().startswith(prefix) for prefix in _SOURCE_METADATA_PREFIXES):
+                continue
+            body_lines.append(stripped)
+        body = "\n".join(body_lines).strip()
+        entry_lines = [f"[{source_num}] {title}"]
+        if body:
+            entry_lines.append(body)
+        segments.append((match.start(1), "\n".join(entry_lines)))
+        consumed_ranges.append((match.start(1), match.end(1)))
+
+    paragraph_pattern = re.compile(r"(?:^|\n\n)(.*?)(?=\n\n|\Z)", re.DOTALL)
+    kb_pattern = re.compile(r"\[KB\s*\d+\]", re.IGNORECASE)
+    for match in paragraph_pattern.finditer(trimmed):
+        start, end = match.start(1), match.end(1)
+        segment = match.group(1).strip()
+        if not segment:
+            continue
+        if any(start >= rng_start and end <= rng_end for rng_start, rng_end in consumed_ranges):
+            continue
+        if kb_pattern.search(segment):
+            segments.append((start, segment))
+
+    if source_catalog and source_catalog.knowledge_base_sources:
+        existing_kb_tags: set[str] = set()
+        for _, text in segments:
+            existing_kb_tags.update(tag.upper() for tag in kb_pattern.findall(text))
+        sentinel_offset = len(trimmed) + 1
+        for idx, kb_source in enumerate(source_catalog.knowledge_base_sources, start=1):
+            tag = f"[{kb_source.identifier}]"
+            if tag.upper() in existing_kb_tags:
+                continue
+            descriptor = (
+                f"{tag} Collection: {kb_source.collection.strip()} | "
+                f"Document: {kb_source.document.strip()}"
+            )
+            segments.append((sentinel_offset + idx, descriptor))
+
+    if not segments:
+        return trimmed
+
+    segments.sort(key=lambda item: item[0])
+    rendered = "\n\n".join(text for _, text in segments).strip()
+    return rendered or trimmed
+
+
 def _filter_findings_by_required_sources(findings: str, required_ids: list[str]) -> str:
     """Return only the portions of findings that match the required source identifiers."""
 
@@ -1386,7 +1482,8 @@ async def _write_report_section(
         "required_source_ids": required_source_ids,
         "source_catalog": section_source_text,
         "written_sections": written_sections_summary,
-        "findings": effective_findings,
+        "findings": _render_findings_for_prompt(effective_findings, source_catalog),
+        "min_characters": section.min_characters if section.min_characters is not None else "未指定",
         "existing_content": "",
     }
 
@@ -1484,6 +1581,8 @@ async def _allocate_strict_section_sources(
     outline: ReportOutline,
     findings: str,
     source_catalog_text: str,
+    research_brief: str,
+    messages_blob: str,
 ) -> ReportOutline:
     """Use an LLM to assign required_source_ids to strict sections lacking them."""
 
@@ -1512,6 +1611,8 @@ async def _allocate_strict_section_sources(
         findings=findings,
         source_catalog=source_catalog_text,
         sections=sections_blob,
+        research_brief=research_brief,
+        messages=messages_blob,
     )
 
     model_config = get_model_config_for_init_chat_model(
@@ -1639,6 +1740,8 @@ async def _attempt_sectioned_report(
             outline,
             findings,
             source_catalog_text,
+            research_brief,
+            messages_blob,
         )
 
     written_sections: list[str] = []
@@ -1688,7 +1791,7 @@ async def _single_pass_final_report(
             final_report_prompt = final_report_prompt_template.format(
                 research_brief=research_brief,
                 messages=messages_blob,
-                findings=findings_blob,
+                findings=_render_findings_for_prompt(findings_blob, source_catalog),
                 date=get_today_str(),
             )
             writer_model_config = get_model_config_for_init_chat_model(
