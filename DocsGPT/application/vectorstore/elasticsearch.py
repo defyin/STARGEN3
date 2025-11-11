@@ -4,9 +4,13 @@ elasticsearch.py - 向量存储操作
 创建时间：2024年
 依赖：标准库
 """
+import logging
+
 from application.vectorstore.base import BaseVectorStore
 from application.core.settings import settings
 from application.vectorstore.document_class import Document
+
+logger = logging.getLogger(__name__)
 
 
 class ElasticsearchStore(BaseVectorStore):
@@ -120,7 +124,7 @@ class ElasticsearchStore(BaseVectorStore):
         ):
 
         if self._es_connection.indices.exists(index=index_name):
-            print(f"Index {index_name} already exists.")
+            logger.info("Index %s already exists", index_name)
 
         else:
 
@@ -200,9 +204,9 @@ class ElasticsearchStore(BaseVectorStore):
                 )
                 return ids
             except BulkIndexError as e:
-                print(f"Error adding texts: {e}")
+                logger.error("Error adding texts: %s", e, exc_info=True)
                 firstError = e.errors[0].get("index", {}).get("error", {})
-                print(f"First error reason: {firstError.get('reason')}")
+                logger.error("First error reason: %s", firstError.get("reason"))
                 raise e
 
         else:

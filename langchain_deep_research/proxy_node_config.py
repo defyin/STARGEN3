@@ -9,6 +9,16 @@
 """
 
 # 转发节点优化配置
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover
+    import logging
+
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
+logger = get_logger(__name__)
 PROXY_NODE_CONFIG = {
     # 超时设置 - 适配转发节点的实际限制
     "timeouts": {
@@ -92,48 +102,36 @@ def get_optimized_config_for_proxy():
 
 def print_proxy_optimization_tips():
     """打印转发节点优化建议"""
-    print("🔧 转发节点优化建议:")
-    print("=" * 50)
-    print("1. ⏰ 超时设置:")
-    print(f"   - 网页总结: {PROXY_NODE_CONFIG['timeouts']['webpage_summary']}秒")
-    print(f"   - 研究压缩: {PROXY_NODE_CONFIG['timeouts']['research_compression']}秒")
-    print(f"   - 最终报告: {PROXY_NODE_CONFIG['timeouts']['final_report']}秒")
-    
-    print("\n2. 📏 内容限制:")
-    print(f"   - 网页内容: {PROXY_NODE_CONFIG['content_limits']['webpage_content']} 字符")
-    print(f"   - 研究消息: {PROXY_NODE_CONFIG['content_limits']['research_message']} 字符")
-    print(f"   - 总上下文: {PROXY_NODE_CONFIG['content_limits']['total_context']} 字符")
-    
-    print("\n3. 🔄 重试策略:")
-    print(f"   - 最大重试: {PROXY_NODE_CONFIG['retry']['max_attempts']} 次")
-    print(f"   - 退避因子: {PROXY_NODE_CONFIG['retry']['backoff_factor']}")
-    
-    print("\n4. 🛡️ 错误处理:")
-    print("   - ✅ HTML错误页面检测")
-    print("   - ✅ 沉默失败防护")
-    print("   - ✅ 详细错误信息")
-    
-    print("\n5. 💡 使用建议:")
-    print("   - 使用较短的研究主题")
-    print("   - 避免过于复杂的查询")
-    print("   - 监控转发节点状态")
-    print("   - 必要时降低并发度")
+    logger.info("🔧 转发节点优化建议:")
+    logger.info("=" * 50)
+    logger.info(
+        "1. ⏰ 超时设置:\n   - 网页总结: %s秒\n   - 研究压缩: %s秒\n   - 最终报告: %s秒",
+        PROXY_NODE_CONFIG["timeouts"]["webpage_summary"],
+        PROXY_NODE_CONFIG["timeouts"]["research_compression"],
+        PROXY_NODE_CONFIG["timeouts"]["final_report"],
+    )
+    logger.info(
+        "2. 📏 内容限制:\n   - 网页内容: %s 字符\n   - 研究消息: %s 字符\n   - 总上下文: %s 字符",
+        PROXY_NODE_CONFIG["content_limits"]["webpage_content"],
+        PROXY_NODE_CONFIG["content_limits"]["research_message"],
+        PROXY_NODE_CONFIG["content_limits"]["total_context"],
+    )
+    logger.info(
+        "3. 🔄 重试策略:\n   - 最大重试: %s 次\n   - 退避因子: %s",
+        PROXY_NODE_CONFIG["retry"]["max_attempts"],
+        PROXY_NODE_CONFIG["retry"]["backoff_factor"],
+    )
+    logger.info("4. 🛡️ 错误处理: ✅ HTML错误页面检测 ✅ 沉默失败防护 ✅ 详细错误信息")
+    logger.info(
+        "5. 💡 使用建议:\n   - 使用较短的研究主题\n   - 避免过于复杂的查询\n   - 监控转发节点状态\n   - 必要时降低并发度"
+    )
 
 if __name__ == "__main__":
-    print("🚀 转发节点优化配置")
-    print("=" * 60)
-    
-    # 显示优化建议
+    logger.info("🚀 转发节点优化配置")
+    logger.info("=" * 60)
     print_proxy_optimization_tips()
-    
-    # 显示配置示例
-    print("\n📋 优化配置示例:")
     config = get_optimized_config_for_proxy()
-    
-    print("```python")
-    print("# 使用优化配置")
-    print("from proxy_node_config import get_optimized_config_for_proxy")
-    print("config = get_optimized_config_for_proxy()")
-    print("```")
-    
-    print(f"\n✅ 配置已优化，包含 {len(config['configurable'])} 个参数")
+    logger.info(
+        "📋 优化配置示例:\n```python\nfrom proxy_node_config import get_optimized_config_for_proxy\nconfig = get_optimized_config_for_proxy()\n```"
+    )
+    logger.info("✅ 配置已优化，包含 %d 个参数", len(config["configurable"]))

@@ -7,8 +7,19 @@ DocsGPT前端代码批量注释添加工具
 """
 import os
 import re
+import logging
 from pathlib import Path
 from typing import List, Dict, Optional
+
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover - fallback
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
+
+logger = get_logger(__name__)
 
 
 class FrontendCommentAdder:
@@ -226,7 +237,7 @@ class FrontendCommentAdder:
             return True
             
         except Exception as e:
-            print(f"处理文件 {file_path} 时出错: {e}")
+            logger.error("处理文件 %s 时出错: %s", file_path, e, exc_info=True)
             return False
 
     def add_import_comments_to_content(self, content: str) -> str:
@@ -289,14 +300,14 @@ class FrontendCommentAdder:
         """
         处理所有前端代码文件
         """
-        print("开始为前端文件批量添加注释...")
+        logger.info("开始为前端文件批量添加注释...")
         
         # 查找所有前端代码文件
         frontend_files = []
         for ext in self.frontend_extensions:
             frontend_files.extend(self.project_root.rglob(f'*{ext}'))
         
-        print(f"找到 {len(frontend_files)} 个前端代码文件")
+        logger.info("找到 %d 个前端代码文件", len(frontend_files))
         
         # 处理每个文件
         for file_path in frontend_files:
@@ -304,7 +315,7 @@ class FrontendCommentAdder:
                 self.skipped_files.append(str(file_path))
                 continue
                 
-            print(f"处理文件: {file_path.relative_to(self.project_root)}")
+            logger.info("处理文件: %s", file_path.relative_to(self.project_root))
             
             success = self.add_frontend_comments(file_path)
             if success:
@@ -313,9 +324,11 @@ class FrontendCommentAdder:
                 self.skipped_files.append(str(file_path))
         
         # 输出统计信息
-        print(f"\n前端文件处理完成!")
-        print(f"成功处理: {len(self.processed_files)} 个文件")
-        print(f"跳过文件: {len(self.skipped_files)} 个文件")
+        logger.info(
+            "前端文件处理完成! 成功:%d, 跳过:%d",
+            len(self.processed_files),
+            len(self.skipped_files),
+        )
 
 
 def main():

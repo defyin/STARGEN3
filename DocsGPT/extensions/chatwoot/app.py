@@ -6,10 +6,21 @@ app.py - 业务逻辑处理
 """
 import os  # 操作系统接口
 import pprint
+import logging
 
 import dotenv
 import requests  # HTTP请求库
 from flask import Flask, request  # Flask Web框架
+
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
+
+logger = get_logger(__name__)
 
 dotenv.load_dotenv()
 docsgpt_url = os.getenv("docsgpt_url")
@@ -68,10 +79,7 @@ def docsgpt():
     contact = data['sender']['id']
     account = data['account']['id']
     assignee = data['conversation']['meta']['assignee']['id']
-    print(account)
-    print(label_stop)
-    print(data['conversation']['labels'])
-    print(assignee)
+    logger.debug("Account=%s labels=%s assignee=%s", account, data["conversation"]["labels"], assignee)
 
     if label_stop in data['conversation']['labels']:
         return "Label stop"

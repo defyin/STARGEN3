@@ -12,6 +12,7 @@ DocsGPT/.venv
 # Logs & runtime artifacts
 *.log
 *.pid
+logs/
 DocsGPT/logs/
 .history/
 

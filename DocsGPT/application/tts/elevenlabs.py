@@ -5,11 +5,16 @@ elevenlabs.py - 业务逻辑处理
 依赖：标准库
 """
 import asyncio
-import websockets
-import json  # JSON数据处理
 import base64
+import json  # JSON数据处理
+import logging
 from io import BytesIO
+
+import websockets
+
 from application.tts.base import BaseTTS
+
+logger = logging.getLogger(__name__)
 
 
 class ElevenlabsTTS(BaseTTS):
@@ -43,12 +48,12 @@ class ElevenlabsTTS(BaseTTS):
                     data = json.loads(msg)
 
                     if data.get("audio"):
-                        print("audio received")
+                        logger.debug("ElevenLabs audio chunk received")
                         yield base64.b64decode(data["audio"])
                     elif data.get("isFinal"):
                         break
                 except websockets.exceptions.ConnectionClosed:
-                    print("websocket closed")
+                    logger.warning("ElevenLabs websocket closed")
                     break
         listen_task =  asyncio.create_task(self.stream(listen()))
         
@@ -83,7 +88,7 @@ def test_elevenlabs_websocket():
     # Call the method with some sample text
     tts.text_to_speech("Hello from ElevenLabs WebSocket!")
 
-    print("Saved audio to output_audio.mp3.")
+    logger.info("Saved audio to output_audio.mp3.")
 
 
 if __name__ == "__main__":

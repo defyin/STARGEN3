@@ -7,6 +7,8 @@ classic_rag.py - 信息检索功能
 import logging  # 日志记录
 import os
 
+logger = logging.getLogger(__name__)
+
 ENABLE_HYBRID_RETRIEVAL = os.getenv("ENABLE_HYBRID_RETRIEVAL", "true").lower() == "true"
 HYBRID_BM25_EXPANSION = int(os.getenv("HYBRID_BM25_EXPANSION", "2"))
 ENABLE_RERANKER = os.getenv("ENABLE_RERANKER", "false").lower() == "true"
@@ -213,7 +215,7 @@ class ClassicRAG(BaseRetriever):
 
         try:
             rephrased_query = self.llm.gen(model=self.gpt_model, messages=messages)
-            print(f"Rephrased query: {rephrased_query}")
+            logger.debug("Rephrased query: %s", rephrased_query)
             return rephrased_query if rephrased_query else self.original_question
         except Exception as e:
             logging.error(f"Error rephrasing query: {e}", exc_info=True)

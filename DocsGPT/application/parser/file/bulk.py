@@ -89,7 +89,7 @@ class SimpleDirectoryReader(BaseReader):
         if input_files:
             self.input_files = []
             for path in input_files:
-                print(path)
+                logging.debug("Adding input file %s", path)
                 input_file = Path(path)
                 self.input_files.append(input_file)
         elif input_dir:

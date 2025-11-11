@@ -8,9 +8,20 @@ import os  # 操作系统接口
 import hashlib
 import httpx
 import re
+import logging
 from slack_bolt.async_app import AsyncApp
 from slack_bolt.adapter.socket_mode.async_handler import AsyncSocketModeHandler
 from dotenv import load_dotenv
+
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover - fallback
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
+
+logger = get_logger(__name__)
 
 load_dotenv()
 API_BASE = os.getenv("API_BASE", "https://gptcloud.arc53.com")
@@ -62,7 +73,7 @@ async def generate_answer(question: str, messages: list, conversation_id: str | 
             answer = data.get("answer", "Sorry, I couldn't find an answer.")
             return {"answer": answer, "conversation_id": conversation_id}
         else:
-            print(response.json())
+            logger.error("Slack bot API 调用失败: %s", response.json())
             return {"answer": "Sorry, I couldn't find an answer.", "conversation_id": None}
 
 @app.message(".*")

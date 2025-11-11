@@ -12,11 +12,16 @@ import discord
 from discord.ext import commands
 import dotenv
 
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover - fallback
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
 dotenv.load_dotenv()
 
-# Enable logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # Bot configuration
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -70,7 +75,7 @@ def split_string(input_str):
 
 @bot.event
 async def on_ready():
-    print(f'{bot.user.name} has connected to Discord!')
+    logger.info("%s has connected to Discord!", bot.user.name)
 
 async def generate_answer(question, messages, conversation_id):
     """Generates an answer using the external API."""

@@ -5,11 +5,23 @@
 描述: 处理各种格式的文档，进行分块和元数据提取
 """
 
+import hashlib
 import os
 import re
-from typing import List, Dict
 from pathlib import Path
-import hashlib
+from typing import Dict, List
+
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover - fallback for standalone use
+    import logging
+
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
+
+logger = get_logger(__name__)
 
 from .rag_service import get_rag_service
 
@@ -52,7 +64,7 @@ class DocumentLoader:
                     continue
             
             if content is None:
-                print(f"❌ 无法读取文件 {file_path}：编码问题")
+                logger.error("无法读取文件 %s：编码问题", file_path)
                 return []
             
             # 文档分块
@@ -73,11 +85,11 @@ class DocumentLoader:
                     }
                 })
             
-            print(f"✅ 成功加载文件 {file_path}，生成 {len(chunks)} 个文档块")
+            logger.info("成功加载文件 %s，生成 %d 个文档块", file_path, len(chunks))
             return documents
             
         except Exception as e:
-            print(f"❌ 加载文件 {file_path} 失败: {e}")
+            logger.error("加载文件 %s 失败: %s", file_path, e, exc_info=True)
             return []
     
     def load_directory(
@@ -99,7 +111,7 @@ class DocumentLoader:
         dir_path = Path(dir_path)
         
         if not dir_path.exists():
-            print(f"❌ 目录不存在: {dir_path}")
+            logger.error("目录不存在: %s", dir_path)
             return []
         
         # 递归查找文件
@@ -109,7 +121,7 @@ class DocumentLoader:
                     file_docs = self.load_text_file(str(file_path))
                     documents.extend(file_docs)
         
-        print(f"✅ 成功加载目录 {dir_path}，共 {len(documents)} 个文档块")
+        logger.info("成功加载目录 %s，共 %d 个文档块", dir_path, len(documents))
         return documents
     
     def _chunk_text(self, text: str) -> List[str]:
@@ -264,11 +276,11 @@ def load_documents_to_rag(
     elif os.path.isdir(source_path):
         documents = loader.load_directory(source_path)
     else:
-        print(f"❌ 路径不存在: {source_path}")
+        logger.error("路径不存在: %s", source_path)
         return False
     
     if not documents:
-        print("❌ 未找到可加载的文档")
+        logger.warning("未找到可加载的文档")
         return False
     
     # 提取文档内容和元数据
@@ -279,17 +291,17 @@ def load_documents_to_rag(
     success = rag_service.add_documents(contents, metadatas, collection_name)
     
     if success:
-        print(f"✅ 成功加载 {len(documents)} 个文档块到集合 '{collection_name}'")
-        
-        # 显示统计信息
         total_chars = sum(len(content) for content in contents)
         avg_chunk_size = total_chars / len(contents) if contents else 0
-        print(f"📊 统计信息:")
-        print(f"   - 总字符数: {total_chars:,}")
-        print(f"   - 平均块大小: {avg_chunk_size:.0f} 字符")
-        print(f"   - 集合名称: {collection_name}")
+        logger.info(
+            "成功加载 %d 个文档块到集合 '%s' (总字符数=%s, 平均块大小=%0.0f)",
+            len(documents),
+            collection_name,
+            f"{total_chars:,}",
+            avg_chunk_size,
+        )
     else:
-        print("❌ 文档加载失败")
+        logger.error("文档加载失败")
     
     return success
 
@@ -375,6 +387,6 @@ RAG技术适用于：
     with open(f"{data_path}/rag_research.txt", "w", encoding="utf-8") as f:
         f.write(research_doc)
     
-    print(f"✅ 已创建示例文档到 {data_path}")
-    print("   - ai_overview.txt: 人工智能技术概述")
-    print("   - rag_research.txt: RAG技术研究报告")
+    logger.info("已创建示例文档到 %s", data_path)
+    logger.info("   - ai_overview.txt: 人工智能技术概述")
+    logger.info("   - rag_research.txt: RAG技术研究报告")

@@ -4,8 +4,12 @@ duckduckgo.py - 智能代理实现
 创建时间：2024年
 依赖：标准库
 """
+import logging
+
 from application.agents.tools.base import Tool
 from duckduckgo_search import DDGS
+
+logger = logging.getLogger(__name__)
 
 
 class DuckDuckGoSearchTool(Tool):
@@ -33,7 +37,7 @@ class DuckDuckGoSearchTool(Tool):
         query,
         max_results=5,
     ):
-        print(f"Performing DuckDuckGo web search for: {query}")
+        logger.info("Performing DuckDuckGo web search query='%s'", query)
 
         try:
             results = DDGS().text(
@@ -57,7 +61,7 @@ class DuckDuckGoSearchTool(Tool):
         query,
         max_results=5,
     ):
-        print(f"Performing DuckDuckGo image search for: {query}")
+        logger.info("Performing DuckDuckGo image search query='%s'", query)
 
         try:
             results = DDGS().images(

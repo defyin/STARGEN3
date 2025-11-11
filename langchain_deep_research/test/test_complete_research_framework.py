@@ -8,14 +8,26 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
-import os
+
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover - fallback
+    import logging
+
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
 
 import yaml
 from langchain_core.runnables import RunnableConfig
+
+
+logger = get_logger(__name__)
 
 
 DEEP_RESEARCH_ROOT = Path(__file__).resolve().parents[1]
@@ -133,17 +145,17 @@ class _MockGraph:
 
 
 def _print_configuration(config: Configuration, instance_id: str, source_path: Optional[Path]) -> None:
-    print("📊 配置概览：")
-    print(f"   - 实例ID      : {instance_id}")
+    logger.info("📊 配置概览：")
+    logger.info("   - 实例ID      : %s", instance_id)
     if source_path:
-        print(f"   - 配置文件    : {source_path}")
-    print(f"   - RAG启用     : {config.rag_enabled}")
-    print(f"   - 搜索API     : {config.search_api.value}")
-    print(f"   - 允许澄清    : {config.allow_clarification}")
-    print(f"   - RAG集合     : {config.rag_active_collections}")
-    print(f"   - 嵌入模型    : {config.rag_embedding_model}")
-    print(f"   - 研究模型    : {config.research_model}")
-    print(f"   - 写作模型    : {config.final_report_model}")
+        logger.info("   - 配置文件    : %s", source_path)
+    logger.info("   - RAG启用     : %s", config.rag_enabled)
+    logger.info("   - 搜索API     : %s", config.search_api.value)
+    logger.info("   - 允许澄清    : %s", config.allow_clarification)
+    logger.info("   - RAG集合     : %s", config.rag_active_collections)
+    logger.info("   - 嵌入模型    : %s", config.rag_embedding_model)
+    logger.info("   - 研究模型    : %s", config.research_model)
+    logger.info("   - 写作模型    : %s", config.final_report_model)
 
 
 def _prompt_topic(default: str) -> str:
@@ -155,8 +167,7 @@ def _prompt_topic(default: str) -> str:
 
 
 def _interactive_responder(question: str, index: int) -> str:
-    print("")
-    print(f"🤖 澄清问题#{index + 1}: {question}")
+    logger.info("🤖 澄清问题#%s: %s", index + 1, question)
     try:
         answer = input("请输入回答（回车表示无额外信息）：").strip()
     except EOFError:
@@ -202,12 +213,11 @@ def _resolve_instance(
 
 
 def _print_result(result: ResearchRunResult, output_path: Path) -> None:
-    print("")
-    print("✅ 完整研究流程执行成功！")
-    print(f"📄 报告长度: {len(result.final_report)} 字符")
-    print(f"🗂️ 澄清轮次: {len(result.clarifications)}")
-    print(f"📝 输出路径: {output_path}")
-    print(f"📅 完成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    logger.info("✅ 完整研究流程执行成功！")
+    logger.info("📄 报告长度: %s 字符", len(result.final_report))
+    logger.info("🗂️ 澄清轮次: %s", len(result.clarifications))
+    logger.info("📝 输出路径: %s", output_path)
+    logger.info("📅 完成时间: %s", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
 
 def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
@@ -278,13 +288,13 @@ def _list_instances(instances_root: Optional[Path]) -> None:
     )
     instances = registry.available()
     if not instances:
-        print("⚠️ 未在指定目录中找到任何实例配置。")
+        logger.warning("未在指定目录中找到任何实例配置。")
         return
-    print("📦 可用实例：")
+    logger.info("📦 可用实例：")
     for item in instances:
         spec = registry.get_spec(item)
         path_display = spec.source_path if spec.source_path else "<unknown>"
-        print(f" - {spec.id} ({path_display})")
+        logger.info(" - %s (%s)", spec.id, path_display)
 
 
 async def main(argv: Optional[Sequence[str]] = None) -> None:
@@ -294,7 +304,7 @@ async def main(argv: Optional[Sequence[str]] = None) -> None:
     if env_path.exists():
         load_environment(env_path)
     else:
-        print(f"⚠️ 未找到环境变量文件: {env_path}，继续使用系统环境变量。")
+        logger.warning("未找到环境变量文件: %s，继续使用系统环境变量。", env_path)
 
     if args.list_instances:
         _list_instances(args.instances_root)
@@ -314,7 +324,7 @@ async def main(argv: Optional[Sequence[str]] = None) -> None:
     _print_configuration(config, effective_id, source_path)
 
     topic = args.topic or _prompt_topic(DEFAULT_TOPIC)
-    print(f"\n🎯 研究主题: {topic}")
+    logger.info("🎯 研究主题: %s", topic)
 
     clarification_responses: Optional[Iterable[str]] = None
     clarification_callback = None
@@ -346,7 +356,7 @@ async def main(argv: Optional[Sequence[str]] = None) -> None:
                 output_path=output_path,
             )
     except ClarificationMissingError as exc:
-        print(f"⚠️ 运行中断：{exc}")
+        logger.warning("运行中断：%s", exc)
         return
 
     _print_result(result, Path(output_path))

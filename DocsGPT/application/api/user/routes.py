@@ -6,6 +6,7 @@ routes.py - API接口定义和路由处理
 """
 import datetime  # 日期时间处理
 import json  # JSON数据处理
+import logging
 import math
 import os  # 操作系统接口
 import secrets
@@ -66,6 +67,8 @@ from open_deep_research.configuration import Configuration as DummyConfig
 from application.vectorstore.base import EmbeddingsSingleton, BaseVectorStore
 from application.vectorstore.faiss import get_vectorstore
 from langchain_core.documents import Document as LCDocument
+
+logger = logging.getLogger(__name__)
 
 _FALLBACK_VECTORSTORE_CACHE: Dict[str, BaseVectorStore] = {}
 
@@ -182,7 +185,7 @@ try:
     )
     users_collection.create_index("user_id", unique=True)
 except Exception as e:
-    print("Error creating indexes:", e)
+    logger.error("Error creating indexes: %s", e, exc_info=True)
 user = Blueprint("user", __name__)
 user_ns = Namespace("user", description="User related operations", path="/")
 api.add_namespace(user_ns)
@@ -1215,7 +1218,7 @@ class TaskStatus(Resource):
 
             task = celery.AsyncResult(task_id)
             task_meta = task.info
-            print(f"Task status: {task.status}")
+            logger.debug("Task %s status: %s", task_id, task.status)
             if not isinstance(
                 task_meta, (dict, list, str, int, float, bool, type(None))
             ):
@@ -1754,7 +1757,7 @@ class CreateAgent(Resource):
                     data["json_schema"] = json.loads(data["json_schema"])
                 except json.JSONDecodeError:
                     data["json_schema"] = None
-        print(f"Received data: {data}")
+        logger.debug("Received agent definition data: %s", data)
 
         # Validate JSON schema if provided
 

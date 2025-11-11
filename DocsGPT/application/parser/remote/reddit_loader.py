@@ -4,9 +4,13 @@ reddit_loader.py - 文档解析处理
 创建时间：2024年
 依赖：标准库
 """
+import json  # JSON数据处理
+import logging
+
 from application.parser.remote.base import BaseRemote
 from langchain_community.document_loaders import RedditPostsLoader
-import json  # JSON数据处理
+
+logger = logging.getLogger(__name__)
 
 
 class RedditPostsLoaderRemote(BaseRemote):
@@ -37,5 +41,5 @@ class RedditPostsLoaderRemote(BaseRemote):
             number_posts=number_posts,
         )
         documents = self.loader.load()
-        print(f"Loaded {len(documents)} documents from Reddit")
+        logger.info("Loaded %d documents from Reddit", len(documents))
         return documents

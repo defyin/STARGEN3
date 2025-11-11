@@ -8,8 +8,19 @@ DocsGPT项目批量注释添加工具
 import os
 import re
 import ast
+import logging
 from pathlib import Path
 from typing import List, Dict, Optional
+
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover - fallback
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
+
+logger = get_logger(__name__)
 
 
 class CommentAdder:
@@ -212,7 +223,7 @@ class CommentAdder:
             return True
             
         except Exception as e:
-            print(f"处理文件 {file_path} 时出错: {e}")
+            logger.error("处理文件 %s 时出错: %s", file_path, e, exc_info=True)
             return False
 
     def add_import_comments(self, lines: List[str]) -> None:
@@ -262,14 +273,14 @@ class CommentAdder:
         """
         处理所有代码文件
         """
-        print("开始批量添加注释...")
+        logger.info("开始批量添加注释...")
         
         # 查找所有代码文件
         code_files = []
         for ext in self.file_types.keys():
             code_files.extend(self.project_root.rglob(f'*{ext}'))
         
-        print(f"找到 {len(code_files)} 个代码文件")
+        logger.info("找到 %d 个代码文件", len(code_files))
         
         # 处理每个文件
         for file_path in code_files:
@@ -277,7 +288,7 @@ class CommentAdder:
                 self.skipped_files.append(str(file_path))
                 continue
                 
-            print(f"处理文件: {file_path.relative_to(self.project_root)}")
+            logger.info("处理文件: %s", file_path.relative_to(self.project_root))
             
             if file_path.suffix == '.py':
                 success = self.add_python_comments(file_path)
@@ -291,9 +302,7 @@ class CommentAdder:
                 self.skipped_files.append(str(file_path))
         
         # 输出统计信息
-        print(f"\n处理完成!")
-        print(f"成功处理: {len(self.processed_files)} 个文件")
-        print(f"跳过文件: {len(self.skipped_files)} 个文件")
+        logger.info("处理完成! 成功处理 %d 个文件，跳过 %d 个", len(self.processed_files), len(self.skipped_files))
 
 
 def main():

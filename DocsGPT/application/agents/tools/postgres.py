@@ -4,8 +4,12 @@ postgres.py - 智能代理实现
 创建时间：2024年
 依赖：标准库
 """
+import logging
+
 import psycopg2
 from application.agents.tools.base import Tool
+
+logger = logging.getLogger(__name__)
 
 class PostgresTool(Tool):
     """
@@ -60,7 +64,7 @@ class PostgresTool(Tool):
 
         except psycopg2.Error as e:
             error_message = f"Database error: {e}"
-            print(f"Database error: {e}")
+            logger.error("PostgreSQL execute_sql error: %s", e, exc_info=True)
             return {
                 "status_code": 500,
                 "message": "Failed to execute SQL query.",
@@ -116,7 +120,7 @@ class PostgresTool(Tool):
 
         except psycopg2.Error as e:
             error_message = f"Database error: {e}"
-            print(f"Database error: {e}")
+            logger.error("PostgreSQL get_schema error: %s", e, exc_info=True)
             return {
                 "status_code": 500,
                 "message": "Failed to retrieve database schema.",

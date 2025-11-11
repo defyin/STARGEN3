@@ -4,8 +4,12 @@ brave.py - 智能代理实现
 创建时间：2024年
 依赖：标准库
 """
+import logging
+
 import requests  # HTTP请求库
 from application.agents.tools.base import Tool
+
+logger = logging.getLogger(__name__)
 
 
 class BraveSearchTool(Tool):
@@ -47,7 +51,7 @@ class BraveSearchTool(Tool):
         """
         Performs a web search using the Brave Search API.
         """
-        print(f"Performing Brave web search for: {query}")
+        logger.info("Performing Brave web search for query='%s'", query)
 
         url = f"{self.base_url}/web/search"
 
@@ -100,7 +104,7 @@ class BraveSearchTool(Tool):
         """
         Performs an image search using the Brave Search API.
         """
-        print(f"Performing Brave image search for: {query}")
+        logger.info("Performing Brave image search for query='%s'", query)
 
         url = f"{self.base_url}/images/search"
 

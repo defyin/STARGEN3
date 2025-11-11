@@ -4,14 +4,19 @@ crawler_markdown.py - 文档解析处理
 创建时间：2024年
 依赖：标准库
 """
-import requests  # HTTP请求库
-from urllib.parse import urlparse, urljoin
-from bs4 import BeautifulSoup
-from application.parser.remote.base import BaseRemote
+import logging
 import re
-from markdownify import markdownify
-from application.parser.schema.base import Document
+from urllib.parse import urlparse, urljoin
+
+import requests  # HTTP请求库
 import tldextract
+from bs4 import BeautifulSoup
+from markdownify import markdownify
+
+from application.parser.remote.base import BaseRemote
+from application.parser.schema.base import Document
+
+logger = logging.getLogger(__name__)
 
 class CrawlerLoader(BaseRemote):
     def __init__(self, limit=10, allow_subdomains=False):
@@ -88,7 +93,7 @@ class CrawlerLoader(BaseRemote):
             response.raise_for_status()
             return response.text
         except requests.exceptions.RequestException as e:
-            print(f"Error fetching URL {url}: {e}")
+            logger.warning("Error fetching URL %s: %s", url, e, exc_info=True)
             return None
 
     def _process_html_to_markdown(self, html_content, current_url):

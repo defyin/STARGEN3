@@ -4,10 +4,14 @@ sagemaker.py - 大语言模型集成
 创建时间：2024年
 依赖：标准库
 """
-from application.llm.base import BaseLLM
-from application.core.settings import settings
-import json  # JSON数据处理
 import io
+import json  # JSON数据处理
+import logging
+
+from application.core.settings import settings
+from application.llm.base import BaseLLM
+
+logger = logging.getLogger(__name__)
 
 
 class LineIterator:
@@ -58,7 +62,7 @@ class LineIterator:
                     continue
                 raise
             if "PayloadPart" not in chunk:
-                print("Unknown event type:" + chunk)
+                logger.warning("Unknown event type: %s", chunk)
                 continue
             self.buffer.seek(0, io.SEEK_END)
             self.buffer.write(chunk["PayloadPart"]["Bytes"])
@@ -108,7 +112,7 @@ class SagemakerAPILLM(BaseLLM):
         result = json.loads(response["Body"].read().decode())
         import sys  # 系统相关参数和函数
 
-        print(result[0]["generated_text"], file=sys.stderr)
+        logger.info("SageMaker generated response: %s", result[0]["generated_text"])
         return result[0]["generated_text"][len(prompt) :]
 
     def _raw_gen_stream(self, baseself, model, messages, stream=True, tools=None, **kwargs):
@@ -139,8 +143,8 @@ class SagemakerAPILLM(BaseLLM):
         start_json = b"{"
         for line in LineIterator(event_stream):
             if line != b"" and start_json in line:
-                # print(line)
+                # debug output retained in logs if needed
                 data = json.loads(line[line.find(start_json) :].decode("utf-8"))
                 if data["token"]["text"] not in ["</s>", "###"]:
-                    print(data["token"]["text"], end="")
+                    logger.debug("SageMaker token: %s", data["token"]["text"])
                     yield data["token"]["text"]

@@ -6,6 +6,7 @@ encryption.py - 业务逻辑处理
 """
 import base64
 import json  # JSON数据处理
+import logging
 import os  # 操作系统接口
 
 from cryptography.hazmat.backends import default_backend
@@ -14,6 +15,8 @@ from cryptography.hazmat.primitives.ciphers import algorithms, Cipher, modes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from application.core.settings import settings
+
+logger = logging.getLogger(__name__)
 
 
 def _derive_key(user_id: str, salt: bytes) -> bytes:
@@ -51,7 +54,7 @@ def encrypt_credentials(credentials: dict, user_id: str) -> str:
         result = salt + iv + encrypted_data
         return base64.b64encode(result).decode()
     except Exception as e:
-        print(f"Warning: Failed to encrypt credentials: {e}")
+        logger.warning("Failed to encrypt credentials: %s", e, exc_info=True)
         return ""
 
 
@@ -75,7 +78,7 @@ def decrypt_credentials(encrypted_data: str, user_id: str) -> dict:
 
         return json.loads(decrypted_data.decode())
     except Exception as e:
-        print(f"Warning: Failed to decrypt credentials: {e}")
+        logger.warning("Failed to decrypt credentials: %s", e, exc_info=True)
         return {}
 
 

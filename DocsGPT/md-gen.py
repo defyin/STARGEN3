@@ -4,7 +4,18 @@ md-gen.py - 业务逻辑处理
 创建时间：2024年
 依赖：标准库
 """
+import logging
 import os  # 操作系统接口
+
+try:
+    from logging_config import get_logger
+except ImportError:  # pragma: no cover
+    def get_logger(name=None):
+        logging.basicConfig(level=logging.INFO)
+        return logging.getLogger(name)
+
+
+logger = get_logger(__name__)
 
 def create_markdown_from_directory(directory=".", output_file="combined.md"):
     """
@@ -45,9 +56,9 @@ def create_markdown_from_directory(directory=".", output_file="combined.md"):
                     outfile.write("\n\n---\n\n")  # Separator between files
 
                 except Exception as e:
-                    print(f"Error processing file {filepath}: {e}")
+                    logger.error("Error processing file %s: %s", filepath, e, exc_info=True)
 
-    print(f"Successfully created {output_file}")
+    logger.info("Successfully created %s", output_file)
 
 if __name__ == "__main__":
     create_markdown_from_directory()

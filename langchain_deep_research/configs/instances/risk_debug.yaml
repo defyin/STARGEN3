@@ -1,6 +1,6 @@
-id: Design Input
-display_name: 设计输入
-description: 应该输入什么？
+id: risk
+display_name: 风险分析
+description: 输入你设计的产品信息，分析项目有什么风险
 tags:
   - gemini
   - proxy
@@ -1138,15 +1138,15 @@ config:
       </source_catalog>
 
       - 大纲章节列表：
-        - 摘要（Abstract）
-        - 引言（Introduction）
-        - 文献综述1（Literature Review1）
-        - 文献综述2（Literature Review2）
-        - 文献综述3（Literature Review3）
-        - 方法论（Methodology）
-        - 结果与分析（Results and Analysis）
-        - 讨论（Discussion）
-        - 结论（Conclusion）
+        - 摘要（Abstract）：梳理研究主题的宏观背景、用户诉求与研究范围界定。
+        - 引言（Introduction）：构建问题框架，建立论点的必要性，引导调研工作思路
+        - 文献综述1（Literature Review1）：合成现有知识，定位论点在学术对话中的位置，揭示证据缺口。
+        - 文献综述2（Literature Review2）：将研究结论转换为可执行的对策、风险提示及后续规划。
+        - 文献综述3（Literature Review3）：将研究结论转换为可执行的对策、风险提示及后续规划。
+        - 方法论（Methodology）：将研究结论转换为可执行的对策、风险提示及后续规划。
+        - 结果与分析（Results and Analysis）：客观呈现证据，并通过分析证明论点。这是论证核心。
+        - 讨论（Discussion）：整合证据，探讨更广泛含义，提升论点的理论贡献
+        - 结论（Conclusion）：闭合论证，强化证明的影响力。
 
       工作要求：
       * 作为博士导师，充分考虑文章大纲与引用的分配合理性。

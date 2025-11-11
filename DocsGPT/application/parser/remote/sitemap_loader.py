@@ -5,10 +5,14 @@ sitemap_loader.py - 文档解析处理
 依赖：标准库
 """
 import logging  # 日志记录
-import requests  # HTTP请求库
 import re  # Import regular expression library
 import xml.etree.ElementTree as ET
+
+import requests  # HTTP请求库
+
 from application.parser.remote.base import BaseRemote
+
+logger = logging.getLogger(__name__)
 
 class SitemapLoader(BaseRemote):
     def __init__(self, limit=20):
@@ -24,7 +28,7 @@ class SitemapLoader(BaseRemote):
 
         urls = self._extract_urls(sitemap_url)
         if not urls:
-            print(f"No URLs found in the sitemap: {sitemap_url}")
+            logger.warning("No URLs found in the sitemap %s", sitemap_url)
             return []
 
         # Load content of extracted URLs
@@ -49,7 +53,7 @@ class SitemapLoader(BaseRemote):
             response = requests.get(sitemap_url)
             response.raise_for_status()  # Raise an exception for HTTP errors
         except (requests.exceptions.HTTPError, requests.exceptions.ConnectionError) as e:
-            print(f"Failed to fetch sitemap: {sitemap_url}. Error: {e}")
+            logger.warning("Failed to fetch sitemap %s: %s", sitemap_url, e, exc_info=True)
             return []
 
         # Determine if this is a sitemap or a URL

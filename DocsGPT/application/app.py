@@ -4,6 +4,7 @@ DocsGPT Flask应用程序主入口文件
 创建时间：2024年
 依赖：Flask、JWT认证、Celery任务队列、MongoDB
 """
+import logging
 import os  # 操作系统接口，用于环境变量和文件操作
 import platform  # 平台检测，用于Windows路径兼容性处理
 import uuid  # UUID生成，用于创建唯一标识符
@@ -17,6 +18,7 @@ from application.auth import handle_auth  # 认证处理模块
 from application.core.logging_config import setup_logging  # 日志配置模块
 
 setup_logging()  # 初始化日志系统
+logger = logging.getLogger(__name__)
 
 # 导入API蓝图模块（延迟导入避免循环依赖）
 from application.api import api  # noqa: E402  # API主蓝图
@@ -86,7 +88,7 @@ SIMPLE_JWT_TOKEN = None  # 初始化简单JWT令牌变量
 if settings.AUTH_TYPE == "simple_jwt":  # 如果使用简单JWT认证模式
     payload = {"sub": "local"}  # 创建本地用户载荷
     SIMPLE_JWT_TOKEN = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")  # 生成JWT令牌
-    print(f"Generated Simple JWT Token: {SIMPLE_JWT_TOKEN}")  # 打印生成的令牌
+    logger.info("Generated Simple JWT token for local usage")
 
 # 用户登录模式下初始化数据库
 if settings.AUTH_TYPE == "user_login":

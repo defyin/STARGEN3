@@ -5,9 +5,12 @@ api_tool.py - 智能代理实现
 依赖：标准库
 """
 import json  # JSON数据处理
+import logging
 
 import requests  # HTTP请求库
 from application.agents.tools.base import Tool
+
+logger = logging.getLogger(__name__)
 
 
 class APITool(Tool):
@@ -33,8 +36,9 @@ class APITool(Tool):
             url = f"{url}?{requests.compat.urlencode(query_params)}"
         # if isinstance(body, dict):
         #     body = json.dumps(body)
+        response = None
         try:
-            print(f"Making API call: {method} {url} with body: {body}")
+            logger.debug("Making API call %s %s body=%s", method, url, body)
             if body == "{}":
                 body = None
             response = requests.request(method, url, headers=headers, data=body)
@@ -46,7 +50,9 @@ class APITool(Tool):
                 try:
                     data = response.json()
                 except json.JSONDecodeError as e:
-                    print(f"Error decoding JSON: {e}.  Raw response: {response.text}")
+                    logger.warning(
+                        "Error decoding JSON response from %s %s: %s", method, url, e
+                    )
                     return {
                         "status_code": response.status_code,
                         "message": f"API call returned invalid JSON.  Error: {e}",
@@ -57,7 +63,7 @@ class APITool(Tool):
             elif not response.content:
                 data = None
             else:
-                print(f"Unsupported content type: {content_type}")
+                logger.warning("Unsupported content type %s from %s", content_type, url)
                 data = response.content
 
             return {
@@ -66,6 +72,7 @@ class APITool(Tool):
                 "message": "API call successful.",
             }
         except requests.exceptions.RequestException as e:
+            logger.error("API call failed for %s %s: %s", method, url, e, exc_info=True)
             return {
                 "status_code": response.status_code if response else None,
                 "message": f"API call failed: {str(e)}",

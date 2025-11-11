@@ -107,11 +107,11 @@ def main():
     results = []
     for item in queries:
         if not ObjectId.is_valid(item.source_id):
-            print(f"[SKIP] invalid source id: {item.source_id}")
+            logger.warning("[SKIP] invalid source id: %s", item.source_id)
             continue
         doc = sources_collection.find_one({"_id": ObjectId(item.source_id)})
         if not doc:
-            print(f"[SKIP] source not found: {item.source_id}")
+            logger.warning("[SKIP] source not found: %s", item.source_id)
             continue
 
         store = FaissStore(item.source_id, settings.EMBEDDINGS_KEY)
@@ -119,17 +119,17 @@ def main():
         results.append(res)
         status = "HIT" if res["hit"] else "MISS"
         rank_info = f"rank={res['hit_rank']}" if res["hit_rank"] else "rank=NA"
-        print(f"[{status}] {res['query']} ({rank_info})")
+        logger.info("[%s] %s (%s)", status, res["query"], rank_info)
 
     if results:
         hit_ranks = [r["hit_rank"] for r in results if r["hit_rank"]]
         hit_ratio = sum(1 for r in results if r["hit"]) / len(results)
         mean_rank = statistics.mean(hit_ranks) if hit_ranks else None
-        print("--- Summary ---")
-        print(f"Queries: {len(results)}")
-        print(f"Recall@{DEFAULT_TOP_K}: {hit_ratio:.2%}")
+        logger.info("--- Summary ---")
+        logger.info("Queries: %d", len(results))
+        logger.info("Recall@%d: %.2f%%", DEFAULT_TOP_K, hit_ratio * 100)
         if mean_rank:
-            print(f"Mean Hit Rank: {mean_rank:.2f}")
+            logger.info("Mean Hit Rank: %.2f", mean_rank)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ routes.py - API接口定义和路由处理
 """
 import datetime  # 日期时间处理
 import json  # JSON数据处理
-
+import logging
 
 from bson.objectid import ObjectId
 from flask import (  # Flask Web框架
@@ -36,6 +36,7 @@ from application.utils import (
 
 from application.parser.connectors.connector_creator import ConnectorCreator
 
+logger = logging.getLogger(__name__)
 
 
 mongo = MongoDB.get_client()
@@ -172,7 +173,7 @@ class ConnectorTaskStatus(Resource):
 
             task = celery.AsyncResult(task_id)
             task_meta = task.info
-            print(f"Task status: {task.status}")
+            logger.debug("Connector task %s status: %s", task_id, task.status)
             if not isinstance(
                 task_meta, (dict, list, str, int, float, bool, type(None))
             ):
@@ -642,4 +643,3 @@ class ConnectorCallbackStatus(Resource):
         except Exception as e:
             current_app.logger.error(f"Error rendering callback status page: {e}")
             return make_response("Authentication error occurred", 500, {'Content-Type': 'text/html'})
-

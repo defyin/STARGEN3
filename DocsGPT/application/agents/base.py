@@ -234,12 +234,15 @@ class BaseAgent(ABC):
             user_id=self.user,  # Pass user ID for MCP tools credential decryption
         )
         if tool_data["name"] == "api_tool":
-            print(
-                f"Executing api: {action_name} with query_params: {query_params}, headers: {headers}, body: {body}"
+            logger.info(
+                "Executing API tool %s with query_params=%s, headers=%s",
+                action_name,
+                query_params,
+                headers,
             )
             result = tool.execute_action(action_name, **body)
         else:
-            print(f"Executing tool: {action_name} with args: {call_args}")
+            logger.info("Executing tool %s with args=%s", action_name, call_args)
             result = tool.execute_action(action_name, **parameters)
         tool_call_data["result"] = (
             f"{str(result)[:50]}..." if len(str(result)) > 50 else result
