@@ -249,7 +249,7 @@ def _coerce_outline_plan(value: Any) -> OutlinePlan | None:
     if isinstance(value, OutlinePlan):
         return value
     if isinstance(value, str):
-        text = value.strip()
+        text = _normalize_json_text(value)
         if not text:
             return None
         try:
@@ -277,17 +277,48 @@ def _build_user_outline(state: AgentState, configurable: Configuration) -> Repor
     return ReportOutline(sections=sections)
 
 
-def _parse_json_response(raw_content: Any) -> Dict[str, Any]:
+_JSON_PREFIX_PATTERN = re.compile(r"^\s*json\b[:\s]*", re.IGNORECASE)
+
+
+def _stringify_model_content(raw_content: Any) -> str:
     if isinstance(raw_content, list):
-        raw_content = "".join(str(part) for part in raw_content)
-    text = str(raw_content).strip()
+        return "".join(
+            part.get("text", "") if isinstance(part, dict) else str(part)
+            for part in raw_content
+        )
+    if raw_content is None:
+        return ""
+    return str(raw_content)
+
+
+def _normalize_json_text(raw_content: Any) -> str:
+    text = _stringify_model_content(raw_content).strip()
+    if not text:
+        return ""
+
     if text.startswith("```"):
         lines = text.splitlines()
-        if len(lines) >= 3 and lines[0].startswith("```"):
-            text = "\n".join(lines[1:-1]).strip()
-        text = text.strip("`")
-        if text.lower().startswith("json"):
-            text = text[4:].strip()
+        start = 0
+        if lines and lines[0].strip().startswith("```"):
+            start = 1
+        end = len(lines)
+        while end > start and lines[end - 1].strip().startswith("```"):
+            end -= 1
+        text = "\n".join(lines[start:end]).strip()
+
+    # Remove leftover fences/backticks if the model omits trailing newlines.
+    while text.startswith("```"):
+        text = text[3:].lstrip()
+    while text.endswith("```"):
+        text = text[:-3].rstrip()
+
+    text = text.strip("`").strip()
+    text = _JSON_PREFIX_PATTERN.sub("", text, count=1).lstrip()
+    return text
+
+
+def _parse_json_response(raw_content: Any) -> Dict[str, Any]:
+    text = _normalize_json_text(raw_content)
     return json.loads(text)
 
 
@@ -533,22 +564,16 @@ async def run_academic_pipeline(
     async def _invoke_json_model(model, messages, label: str) -> Dict:
         response = await model.ainvoke(messages)
         raw_content = getattr(response, "content", response)
-        if isinstance(raw_content, list):
-            raw_content = "".join(
-                part.get("text", "") if isinstance(part, dict) else str(part) for part in raw_content
-            )
-        if not isinstance(raw_content, str):
-            raw_content = str(raw_content)
-        stripped = raw_content.strip()
-        if stripped.startswith("```") and stripped.endswith("```"):
-            inner_lines = stripped.splitlines()
-            if len(inner_lines) >= 2:
-                inner_lines = inner_lines[1:-1]
-                raw_content = "\n".join(inner_lines)
+        normalized = _normalize_json_text(raw_content)
         try:
-            return json.loads(raw_content)
+            return json.loads(normalized)
         except Exception as exc:  # noqa: BLE001
-            log_event(configurable, f"⚠️ Failed to parse JSON for {label}: {exc}. Raw snippet: {raw_content[:200]}", logging.WARNING)
+            snippet = normalized[:200]
+            log_event(
+                configurable,
+                f"⚠️ Failed to parse JSON for {label}: {exc}. Raw snippet: {snippet}",
+                logging.WARNING,
+            )
             return {}
 
     try:
@@ -1412,14 +1437,7 @@ async def _generate_report_outline(
                 .ainvoke([HumanMessage(content=prompt)])
             )
             content = getattr(response, "content", response)
-            if isinstance(content, list):
-                content = "".join(str(part) for part in content)
-            cleaned = str(content).strip()
-            if cleaned.startswith("```"):
-                cleaned = cleaned.strip("`")
-                if cleaned.lower().startswith("json"):
-                    cleaned = cleaned[4:]
-                cleaned = cleaned.strip()
+            cleaned = _normalize_json_text(content)
             outline_payload = json.loads(cleaned)
             sections_data = outline_payload.get("sections")
             if not isinstance(sections_data, list) or not sections_data:
@@ -1631,14 +1649,7 @@ async def _allocate_strict_section_sources(
     try:
         response = await model.ainvoke([HumanMessage(content=allocation_prompt)])
         content = getattr(response, "content", response)
-        if isinstance(content, list):
-            content = "".join(str(part) for part in content)
-        cleaned = str(content).strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.strip("`")
-            if cleaned.lower().startswith("json"):
-                cleaned = cleaned[4:]
-            cleaned = cleaned.strip()
+        cleaned = _normalize_json_text(content)
         payload = json.loads(cleaned)
     except Exception as exc:
         log_event(

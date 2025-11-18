@@ -64,6 +64,12 @@ else
   warn "未找到 .env 文件，使用默认环境变量"
 fi
 
+PYTHONPATH_PREFIX="$SCRIPT_DIR"
+if [[ -n "${PYTHONPATH:-}" ]]; then
+  PYTHONPATH_PREFIX="$PYTHONPATH_PREFIX:$PYTHONPATH"
+fi
+export PYTHONPATH="$PYTHONPATH_PREFIX"
+
 MONGO_URI="${MONGO_URI:-mongodb://localhost:27017/docsgpt}"
 
 start_mongo() {
